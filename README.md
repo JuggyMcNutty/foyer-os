@@ -65,6 +65,12 @@ ASSET_BUDGET_MB=64     # Foyer's texture cache budget
 
 For a new board, copy `profiles/generic-x86_64.sh`.
 
+**HDR:** the session auto-enables `gamescope --hdr-enabled` when the connected
+display's EDID advertises HDR (`HDR=auto` in `session.conf`; `yes`/`no` to
+override), plus SDR inverse tone map (`HDR_ITM`) and `HDR_SDR_NITS` /
+`HDR_ITM_TARGET_NITS` tuning knobs. Known issue: the SDR UI looks washed out in
+HDR mode (gamescope SDR-on-HDR gamut) — see `AGENTS.md`.
+
 ## On the device
 
 | | |

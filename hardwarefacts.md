@@ -1,5 +1,8 @@
-# HTPC Mini PC — Hardware Facts
+# HTPC Mini PC (Geobook 240) — Hardware Facts
 
+> **Now spare** — replaced as the primary box by the HP EliteDesk 705 G5 (AMD),
+> see [hardwarefacts-elitedesk-705-g5.md](hardwarefacts-elitedesk-705-g5.md).
+>
 > Source of truth for the box at `192.168.1.123` (ssh alias: `htpc`, DNS: `streamyboi`).
 > Verified via SSH on 2026-11-26 (fresh foyer-os image install, first boot).
 > Re-verify with the commands in the [Verification](#verification) section before trusting stale values.

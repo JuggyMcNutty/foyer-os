@@ -59,6 +59,12 @@ GS_ARGS=""
 HDR=${HDR:-auto}
 if [ "$HDR" != no ] && { [ "$HDR" = yes ] || foyer-ctl display modes 2>/dev/null | grep -q '^hdr='; }; then
     GS_ARGS="$GS_ARGS --hdr-enabled"
+    # Our UI is SDR. In an HDR pipeline SDR content looks washed out unless
+    # it is inverse-tone-mapped into the HDR range (HDR_ITM, default yes) or
+    # pinned to a lower SDR white point (HDR_SDR_NITS, default 400 nits).
+    [ "${HDR_ITM:-yes}" = yes ] && GS_ARGS="$GS_ARGS --hdr-itm-enabled"
+    [ -n "$HDR_SDR_NITS" ] && GS_ARGS="$GS_ARGS --hdr-sdr-content-nits $HDR_SDR_NITS"
+    [ -n "$HDR_ITM_TARGET_NITS" ] && GS_ARGS="$GS_ARGS --hdr-itm-target-nits $HDR_ITM_TARGET_NITS"
 fi
 # Internal (UI/app render) resolution; defaults to the output size.
 RW=${RENDER_WIDTH:-$WIDTH}; RH=${RENDER_HEIGHT:-$HEIGHT}

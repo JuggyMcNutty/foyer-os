@@ -3,7 +3,7 @@
 # app wrappers, default config and the runtime dependency set.
 pkgname=foyer-session
 pkgver=3.0.0
-pkgrel=7
+pkgrel=8
 pkgdesc="foyer-os session: gamescope + PipeWire + Foyer on tty1, foyer-ctl, app wrappers"
 url="https://github.com/JuggyMcNutty/foyer-os"
 arch="noarch"
@@ -42,6 +42,8 @@ package() {
 	# the monitor's preferred mode. Both are resolved by session.sh at boot.
 	# RENDER_WIDTH/RENDER_HEIGHT = internal render size (default: output size).
 	# HDR: auto = enable when the display's EDID advertises it; yes/no to override.
+	# HDR_ITM=yes|no (default yes) = inverse-tone-map SDR UI into the HDR range.
+	# HDR_SDR_NITS / HDR_ITM_TARGET_NITS = tone-mapping tuning (default: gamescope).
 	WIDTH=native
 	HEIGHT=
 	RATE=
