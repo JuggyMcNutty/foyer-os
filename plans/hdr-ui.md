@@ -1,10 +1,59 @@
 # PLAN — Fix washed-out SDR UI in HDR mode (Foyer → true scRGB output)
 
-## Status: IN PROGRESS — investigation done, X11-path test pending
+## Status: BLOCKED on hardware — waiting for an active DP→HDMI 2.0 HDR adapter
 
-The box at `192.168.1.184` is **currently in a test state** (not stock):
-`session.sh` is patched to run `/tmp/hdrtest` (a test pattern) instead of Foyer.
-See "Box state" below for the exact restore procedure.
+**2026-11-28 (session 2):** the X11 + Vulkan + scRGB path **works on the
+software side** (gamescope log confirms it, see "X11 test result" below) but the
+TV still showed **pastel/desaturated** colors — and so did a row
+pre-compensated for a BT.2020→BT.709 mismatch. The Steam Deck in HDR looks
+right on the same TV port, so the TV is fine; the prime suspect is the current
+**DP→HDMI adapter** (unknown type, probably passive DP++/cheap converter that
+mangles the HDR/colorimetry signalling). The user has an **active 4K60 HDR
+adapter on the way**. Do not implement in Foyer until the new adapter is tested.
+
+The box is **back to stock** (session.sh == `.bak` == repo `session/session.sh`;
+Foyer running). The X11 test binary is kept at `/root/hdrtest` (`/tmp` is wiped
+on reboot).
+
+### Next session (when the new adapter arrives)
+1. Plug the active adapter into DP-4 → TV new HDMI port. Check the plain Foyer
+   UI in HDR mode first: if it already looks right, the whole problem was the
+   adapter and gamescope's own SDR→HDR path is enough (no Foyer change needed;
+   then re-evaluate `--hdr-itm-enabled` brightness).
+2. If the SDR UI is still pastel, run the X11 hdrtest (procedure below) and
+   compare rows. Middle row right → implement the scRGB path in Foyer
+   (step 2 of "Next steps"). Bottom row right → something in the chain treats
+   BT.2020 as BT.709 (check the AVI infoframe / adapter).
+3. Optional baseline: `hdrtest srgb` (plain sRGB swapchain, no linear output).
+
+### Running hdrtest
+```sh
+ssh root@192.168.1.184 'cp /root/hdrtest /tmp/hdrtest; cp /usr/lib/foyer/session.sh /usr/lib/foyer/session.sh.bak
+  sed -i "s|^    LAUNCHER=foyer|    LAUNCHER=/tmp/hdrtest|; s|-- \$LAUNCHER \$ARGS$|-- \$LAUNCHER \$ARGS 2>>/tmp/gamescope.log|" /usr/lib/foyer/session.sh
+  rm -f /run/foyer/gamescope-fails; pkill -9 -x gamescope-wl'
+# restore: cp /usr/lib/foyer/session.sh.bak /usr/lib/foyer/session.sh; rm -f /run/foyer/gamescope-fails; pkill -9 -x gamescope-wl
+```
+(The running binary is busy: `scp` to `/tmp/hdrtest.new` then `mv -f`.)
+Build: `scripts/alpine-env.sh -- sh -c 'cd /work/out/hdrtest && cc -O2 -Wall -o hdrtest hdrtest.c $(pkg-config --cflags --libs sdl3) -lm'`
+
+### X11 test result (2026-11-28) — software path confirmed
+`/tmp/gamescope.log` with the X11 hdrtest as the session app:
+- `server hdr output enabled: true`, `hdr formats exposed to client: true`
+- swapchain `VK_FORMAT_R16G16B16A16_SFLOAT` + `VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT`
+  (no silent fallback), surface bypasses XWayland (`Made gamescope surface`).
+- Still one `create_swapchain: Surface already had a gamescope_swapchain!`
+  warning — from the swapchain *re*-creation (oldSwapchain != 0) after the
+  fullscreen resize; harmless (the second feedback replaces the first).
+- DRM state while running: connector `Colorspace=BT2020_RGB`,
+  `HDR_OUTPUT_METADATA` = ST.2084 static type 1 with the TV's EDID primaries,
+  primary plane XRGB2101010, `max bpc 16`, `subconnector=HDMI` (the DP→HDMI
+  conversion is visible to the driver).
+- The amdgpu planes expose **no `AMD_PLANE_*` color properties** on this kernel
+  (only COLOR_ENCODING/COLOR_RANGE) and the DTN log shows DPP gamma/gamut
+  `Bypass` → gamescope does the color conversion in its **Vulkan composite**,
+  not in KMS. So the "single-plane optimization skips output_tf" theory is moot.
+- TV: middle row (scRGB) **pastel**, bottom row (pre-multiplied 2020→709)
+  **also wrong** → not a simple colorimetry flag mismatch on the PC side.
 
 ## Background
 
@@ -173,8 +222,8 @@ HDR formats, and sends `swapchain_feedback` itself. So:
 
 | File | What |
 |---|---|
-| `out/hdrtest/hdrtest.c` | test program (currently native-Wayland version; rewrite for X11 test) |
-| `out/hdrtest/gs-swapchain-protocol.{h,c}` | generated gamescope_swapchain client (only needed for the native-Wayland variant) |
+| `out/hdrtest/hdrtest.c` | test program, **X11 variant** (gray ramp / scRGB patches / 2020→709 pre-compensated patches; `hdrtest srgb` = baseline) |
+| `out/hdrtest/gs-swapchain-protocol.{h,c}` | generated gamescope_swapchain client (only for the abandoned native-Wayland variant; unused) |
 | `out/hdrtest/gamescope-swapchain.xml` | protocol from gamescope 3.16.23 |
 | `foyer/src/core/app.cpp` | `init_video()` (renderer creation), `mark_gamescope_overlay` |
 | `foyer/src/ui/engine/canvas.{hpp,cpp}` | all 2D drawing; add linear mode |

@@ -56,8 +56,12 @@ tuning knobs.
 With `--hdr-enabled`, the Foyer UI (SDR/BT.709) looks **washed out /
 desaturated** on the TV. SDR mode looks correct.
 
-**Status: investigation done, X11-path TV test pending.** Full findings, box
-state and next steps: `plans/hdr-ui.md`. Summary:
+**Status: blocked on hardware.** The X11+Vulkan+scRGB path is confirmed working
+in gamescope's log (R16G16B16A16_SFLOAT + EXTENDED_SRGB_LINEAR swapchain), but
+the TV still looks pastel, while the Steam Deck in HDR looks right on the same TV
+port. Suspect: the current DP→HDMI adapter. An **active 4K60 HDR adapter is on the
+way**, so test it before you change anything in Foyer. The box is stock (Foyer). Full
+findings, box state and next steps: `plans/hdr-ui.md`. Summary:
 
 - Foyer runs as an **X11/XWayland + OpenGL** client (SDL3 falls back to
   XWayland: gamescope 3.16.23 lacks the fifo-v1 protocol). X11 = sRGB8888,
@@ -76,8 +80,9 @@ state and next steps: `plans/hdr-ui.md`. Summary:
   box), and linearize Foyer's 8-bit colors in `Canvas` (SDL hardware-decodes
   sRGB textures; no texture changes). Gated on a `FOYER_HDR=1` env from
   session.sh.
-- **Next:** TV-verify the X11+Vulkan+linear test (`out/hdrtest/`), then
-  implement in Foyer (pkgrel 7→8), deploy, verify on the TV.
+- **Next:** with the new adapter, check the stock UI first, then run the X11 hdrtest
+  (`out/hdrtest/`, binary at `/root/hdrtest` on the box). Implement in Foyer
+  (pkgrel 7→8) only if the stock UI is still pastel and the scRGB row looks right.
 - **Tried, no fix:** `--hdr-itm-enabled`, `wayland_hdr10_saturation_scale`.
 - Fallback if the X11 path fails: patch the WSI layer's Wayland FIXME and
   build gamescope from source; or patch gamescope to drop the HDR metadata
