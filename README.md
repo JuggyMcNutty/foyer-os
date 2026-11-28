@@ -21,7 +21,7 @@ big-picture launcher**, built for a specific device from a **profile**.
 | `foyer/` | The launcher (git submodule, `JuggyMcNutty/foyer`) |
 | `session/` | `session.sh` (tty1 → PipeWire + gamescope + Foyer), `foyer-ctl` (system control backend), `foyer-app` (app wrappers), `foyer-update`, default URLs |
 | `aports/` | APKBUILDs: `foyer`, `foyer-session`, `foyer-update`, `foyer-sdl3_image`, `foyer-red`, `foyer-jellyfin-desktop` |
-| `profiles/` | Device profiles (`geobook-240`, `ideapad-120s`, `generic-x86_64`, `qemu`) + `base/<distro>.pkgs` logical→package maps |
+| `profiles/` | Device profiles (`elitedesk-705-g5`, `geobook-240`, `ideapad-120s`, `generic-x86_64`, `qemu`) + `base/<distro>.pkgs` logical→package maps |
 | `scripts/` | `alpine-env.sh`, `build-apks.sh`, `make-image.sh`, `provision.sh`, `boot-test.sh` (+ Debian equivalents) |
 | `.github/workflows/release.yml` | CI: APKs → images per profile → QEMU boot test → release on `v*` tags |
 

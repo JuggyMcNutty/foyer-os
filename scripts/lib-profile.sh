@@ -5,6 +5,7 @@ load_profile() {
     case "$_p" in */*) ;; *) _p="$REPO/profiles/$_p.sh" ;; esac
     [ -f "$_p" ] || { echo "unknown profile: $1 (see profiles/)" >&2; exit 1; }
     BASE=alpine; ARCH=x86_64; WIFI=no; BT=no; BOOT=uefi; SWAP_MB=0; EXTRA_PKGS=""; FIRMWARE=""; RENDER_MAX=native
+    VA_DRIVER=""; HDR=auto
     ASSET_BUDGET_MB=96; NET=net-ethernet; KERNEL=kernel-lts; GPU=gpu-generic; HOSTNAME=foyer; SUITE=trixie
     # shellcheck disable=SC1090
     PROFILE_DIR=$(dirname "$_p")
@@ -39,6 +40,8 @@ profile_session_conf() {
     echo "WIDTH=native"
     echo "HEIGHT="
     echo "RATE="
+    # auto = enable HDR output when the display's EDID advertises it
+    echo "HDR=$HDR"
     if [ "$RENDER_MAX" != native ]; then
         echo "RENDER_WIDTH=${RENDER_MAX%x*}"
         echo "RENDER_HEIGHT=${RENDER_MAX#*x}"

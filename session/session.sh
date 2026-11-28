@@ -54,6 +54,12 @@ GS_ARGS=""
 [ -n "$WIDTH" ] && GS_ARGS="$GS_ARGS -W $WIDTH"
 [ -n "$HEIGHT" ] && GS_ARGS="$GS_ARGS -H $HEIGHT"
 [ -n "$RATE" ] && GS_ARGS="$GS_ARGS -r $RATE"
+# HDR: enable when the connected display advertises it in the EDID
+# (HDR=auto, default), forced with HDR=yes, off with HDR=no.
+HDR=${HDR:-auto}
+if [ "$HDR" != no ] && { [ "$HDR" = yes ] || foyer-ctl display modes 2>/dev/null | grep -q '^hdr='; }; then
+    GS_ARGS="$GS_ARGS --hdr-enabled"
+fi
 # Internal (UI/app render) resolution; defaults to the output size.
 RW=${RENDER_WIDTH:-$WIDTH}; RH=${RENDER_HEIGHT:-$HEIGHT}
 [ -n "$RW" ] && GS_ARGS="$GS_ARGS -w $RW"
