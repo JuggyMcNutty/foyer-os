@@ -51,27 +51,37 @@ tuning knobs.
 
 `foyer-ctl display modes` reports the EDID's HDR capability (`hdr=HDR10 ...`).
 
-### KNOWN ISSUE: SDR UI washed out in HDR mode
+### KNOWN ISSUE: SDR UI washed out in HDR mode — fix in progress
 
 With `--hdr-enabled`, the Foyer UI (SDR/BT.709) looks **washed out /
 desaturated** on the TV. SDR mode looks correct.
 
-- **Root cause:** gamescope outputs a 10-bit **BT.709** frame with an HDR
-  static-metadata blob (all-zeros "SDR" metadata) for SDR content. The TV
-  enters HDR mode (expects BT.2020) but receives BT.709 content → desaturated.
-  gamescope only switches the output colorspace to **BT.2020** when the
-  *content* is actually PQ (`frameInfo->outputEncodingEOTF == EOTF_PQ`); our
-  SDR UI is `EOTF_Gamma22`, so it stays BT.709.
-- **Tried, no fix:** `--hdr-itm-enabled`, `wayland_hdr10_saturation_scale=1.2`.
-  The issue is the color *gamut* (BT.709 vs BT.2020), not luminance/saturation.
-- **Chosen direction (pending):** make Foyer output true **HDR10_PQ** via a
-  Vulkan HDR pipeline (sRGB → BT.2020 PQ conversion), so gamescope sets
-  BT.2020 and the TV renders it correctly. Foyer currently uses SDL3
-  `SDL_Renderer` (SDR 2D); this means a Vulkan HDR render path.
-- **Alternative:** patch gamescope to not send the HDR metadata blob for SDR
-  content (TV stays SDR for the UI, enters HDR only for real HDR video).
-  gamescope is an Alpine package (3.16.23 on the box); patching means building
-  it from source.
+**Status: investigation done, X11-path TV test pending.** Full findings, box
+state and next steps: `plans/hdr-ui.md`. Summary:
+
+- Foyer runs as an **X11/XWayland + OpenGL** client (SDL3 falls back to
+  XWayland: gamescope 3.16.23 lacks the fifo-v1 protocol). X11 = sRGB8888,
+  no HDR.
+- gamescope's output is always BT.2020/PQ 10-bit with `--hdr-enabled`; the
+  client's colorspace comes from the gamescope_swapchain protocol, which
+  gamescope's **WSI layer** (`VkLayer_FROG_gamescope_wsi`) fills in for the
+  client — no protocol code needed in Foyer.
+- HDR swapchain formats (incl. `R16G16B16A16_SFLOAT` +
+  `VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT`) are exposed to **X11 clients**
+  (via the `GAMESCOPE_HDR_OUTPUT_FEEDBACK` X11 property) but **never to
+  native Wayland clients** (hardcoded `hdrOutput = false // FIXME` in the
+  WSI layer, gamescope 3.16.23).
+- **The path that works:** keep Foyer on X11/XWayland, force the **Vulkan**
+  renderer with `SDL_COLORSPACE_SRGB_LINEAR` output (SDL3 3.4.10 is on the
+  box), and linearize Foyer's 8-bit colors in `Canvas` (SDL hardware-decodes
+  sRGB textures; no texture changes). Gated on a `FOYER_HDR=1` env from
+  session.sh.
+- **Next:** TV-verify the X11+Vulkan+linear test (`out/hdrtest/`), then
+  implement in Foyer (pkgrel 7→8), deploy, verify on the TV.
+- **Tried, no fix:** `--hdr-itm-enabled`, `wayland_hdr10_saturation_scale`.
+- Fallback if the X11 path fails: patch the WSI layer's Wayland FIXME and
+  build gamescope from source; or patch gamescope to drop the HDR metadata
+  blob for SDR content (TV stays SDR for the UI).
 
 ## On the device
 

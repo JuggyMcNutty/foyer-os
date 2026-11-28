@@ -69,21 +69,18 @@ the geobook's HDMI 1.4 could not do HDR at all).
   10-bit 4K60 (HDR)
 - The user's Steam Deck reports/uses HDR on this TV, confirming real HDR support
 
-## Known issue: SDR UI washed out in HDR mode
+## Known issue: SDR UI washed out in HDR mode (fix in progress)
 
 - **Symptom:** with `--hdr-enabled`, the Foyer UI (SDR/BT.709 content) looks
   washed out / desaturated on the TV. SDR mode (no HDR) looks correct.
-- **Root cause:** gamescope outputs a 10-bit **BT.709** frame with an HDR static
-  metadata blob (all-zeros "SDR" metadata) for SDR content. The TV enters HDR
-  mode (expects BT.2020) but receives BT.709 content → desaturated. gamescope
-  only switches the output colorspace to BT.2020 when the *content* is PQ.
+- **Status:** investigation done, X11-path TV test pending — see
+  `plans/hdr-ui.md` and AGENTS.md. The earlier "all-zeros metadata blob"
+  root-cause theory is wrong (dmesg shows a valid HDR10 infoframe); the
+  working direction is to make Foyer a true scRGB client (X11 + Vulkan
+  renderer + `SDL_COLORSPACE_SRGB_LINEAR`), which gamescope's WSI layer
+  already reports correctly.
 - **Tried (no fix):** `--hdr-itm-enabled` (inverse tone map),
-  `wayland_hdr10_saturation_scale=1.2` (gamut expansion). Both are tone/saturation
-  tweaks; the issue is the color gamut (BT.709 vs BT.2020), not luminance.
-- **Chosen direction:** make Foyer output true HDR10_PQ (Vulkan HDR pipeline +
-  sRGB→BT.2020 PQ conversion) so gamescope sets BT.2020 and the TV renders it
-  correctly. Alternative: patch gamescope to not send the HDR metadata blob for
-  SDR content (TV stays SDR for the UI, HDR for real video). See AGENTS.md.
+  `wayland_hdr10_saturation_scale=1.2` (gamut expansion).
 
 ## Audio
 
