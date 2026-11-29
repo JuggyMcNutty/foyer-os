@@ -2,6 +2,11 @@
 # Wire the appliance session (OpenRC): services + tty1 autostart.
 for s in udev udev-trigger; do rc-update add $s sysinit >/dev/null 2>&1; done
 for s in seatd dbus bluetooth; do rc-update add $s default >/dev/null 2>&1; done
+# Front-panel power button: busybox acpid runs /etc/acpi/PWRF/00000080
+# (poweroff). The air mouse's Power key never reaches it: Foyer grabs that
+# input node and opens its own power menu instead.
+rc-update add acpid default >/dev/null 2>&1
+rc-service acpid status >/dev/null 2>&1 || rc-service acpid start >/dev/null 2>&1
 # PipeWire runs inside the session, not as a system service
 rc-update del pipewire default >/dev/null 2>&1
 rc-update del pipewire-pulse default >/dev/null 2>&1
