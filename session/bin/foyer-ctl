@@ -589,21 +589,33 @@ audio:output/set)
     # card profile -> switch, make its sink default, remember for next boot
     pactl set-card-profile "$1" "$2" 2>/dev/null || { echo "FAIL"; exit 1; }
     sleep 0.3
-    SINK=$(wpctl list audio sinks 2>/dev/null | awk -F'\t' 'NR==1 {print $1}')
-    [ -n "$SINK" ] && wpctl set-default "$SINK" 2>/dev/null
+    # the picked card's own sink (wpctl's first sink may be another card)
+    SINK=$(pactl list sinks short 2>/dev/null | awk -v c="${1#alsa_card.}" '$2 ~ "^alsa_output\\." c "\\." {print $2; exit}')
+    [ -n "$SINK" ] && pactl set-default-sink "$SINK" 2>/dev/null
     printf 'AUDIO_CARD=%s\nAUDIO_PROFILE=%s\n' "$1" "$2" > "$FOYER_CONF/audio.conf"
     echo "OK"
     ;;
 audio:output/restore)
     # Session start: restore the saved output, else prefer HDMI over analog
     # (laptop boards rank their speakers above HDMI).
+    # Switching a card's profile does not make its sink the default: on boards
+    # with analog + HDMI on separate cards the analog sink stayed default and
+    # every app played there. So also set the card's sink as default.
+    card_sink_default() {
+        SINK=$(pactl list sinks short 2>/dev/null | awk -v c="${1#alsa_card.}" '$2 ~ "^alsa_output\\." c "\\." {print $2; exit}')
+        [ -n "$SINK" ] && pactl set-default-sink "$SINK" 2>/dev/null
+    }
     if [ -r "$FOYER_CONF/audio.conf" ]; then
         . "$FOYER_CONF/audio.conf"
-        pactl set-card-profile "$AUDIO_CARD" "$AUDIO_PROFILE" 2>/dev/null && { echo "OK restored"; exit 0; }
+        if pactl set-card-profile "$AUDIO_CARD" "$AUDIO_PROFILE" 2>/dev/null; then
+            sleep 0.3; card_sink_default "$AUDIO_CARD"; echo "OK restored"; exit 0
+        fi
     fi
     "$0" audio outputs | awk -F'\t' '$2 ~ /^output:hdmi-stereo$/ {print $1"\t"$2; exit}' | {
         IFS=$(printf '\t') read -r CARD PROF
-        if [ -n "$PROF" ]; then pactl set-card-profile "$CARD" "$PROF" 2>/dev/null && echo "OK hdmi"; else echo "OK unchanged"; fi
+        if [ -n "$PROF" ] && pactl set-card-profile "$CARD" "$PROF" 2>/dev/null; then
+            sleep 0.3; card_sink_default "$CARD"; echo "OK hdmi"
+        else echo "OK unchanged"; fi
     }
     ;;
 audio:sink/set)

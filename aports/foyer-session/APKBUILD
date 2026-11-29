@@ -3,7 +3,7 @@
 # app wrappers, default config and the runtime dependency set.
 pkgname=foyer-session
 pkgver=3.0.0
-pkgrel=10
+pkgrel=12
 pkgdesc="foyer-os session: gamescope + PipeWire + Foyer on tty1, foyer-ctl, app wrappers"
 url="https://github.com/JuggyMcNutty/foyer-os"
 arch="noarch"
@@ -12,7 +12,7 @@ depends="foyer gamescope xwayland hwdata seatd seatd-openrc eudev eudev-openrc l
 	pipewire pipewire-pulse wireplumber cmd:wpctl pulseaudio-utils
 	mesa-dri-gallium vulkan-loader
 	dbus dbus-openrc wpa_supplicant iw bluez bluez-openrc
-	busybox curl ca-certificates tzdata"
+	busybox curl ca-certificates tzdata ethtool"
 install="$pkgname.post-install $pkgname.post-upgrade"
 source=""
 _src="${FOYER_OS_SRC:-/work}/session"
@@ -23,6 +23,7 @@ package() {
 	# code, not config: lives in /usr so upgrades replace it
 	install -Dm755 "$_src"/session.sh "$pkgdir"/usr/lib/foyer/session.sh
 	install -Dm644 "$_src"/backend_openrc.sh "$pkgdir"/usr/lib/foyer/backend_openrc.sh
+	install -Dm644 "$_src"/udev/60-foyer-net.rules "$pkgdir"/usr/lib/udev/rules.d/60-foyer-net.rules
 	# compat names from the htpc-* era
 	ln -s foyer-ctl "$pkgdir"/usr/bin/htpc-ctl
 	ln -s foyer-ctl "$pkgdir"/usr/bin/htpc-net

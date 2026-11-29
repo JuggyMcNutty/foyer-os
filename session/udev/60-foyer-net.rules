@@ -1,0 +1,6 @@
+# foyer-os: Ethernet flow control (802.3x pause frames) off on Realtek r8169.
+# On the EliteDesk 705 G5 (RTL8168ep) with pause rx/tx negotiated on, every
+# packet sat ~400 ms in the NIC (ping to the gateway 400 ms, Jellyfin pulled
+# 40-60 KB/s and buffered every few seconds). Off: 0.3 ms, ~115 MB/s.
+# udev RUN needs an absolute path (no PATH lookup; /usr/bin/env silently fails).
+ACTION=="add", SUBSYSTEM=="net", DRIVERS=="r8169", RUN+="/usr/sbin/ethtool -A $name rx off tx off"
