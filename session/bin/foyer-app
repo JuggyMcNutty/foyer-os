@@ -49,7 +49,10 @@ esac
 case "$APP" in
 jellyfin)
     if have jellyfin-desktop; then
-        exec jellyfin-desktop --tv "$@"
+        # --fullscreen: the window takes the session's output size (the TV's
+        # resolution under gamescope) instead of a 1280x720 window that
+        # gamescope upscales.
+        exec jellyfin-desktop --tv --fullscreen "$@"
     fi
     URL=$(read_url jellyfin)
     [ -n "$URL" ] || die "no jellyfin-desktop and no $HTPC_CONF/jellyfin.url"
