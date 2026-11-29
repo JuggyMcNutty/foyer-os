@@ -45,9 +45,24 @@ scripts/provision.sh PROFILE root@BOX       # turn a stock Alpine/Debian box int
 
 **HDR is auto-detected.** session.sh passes `--hdr-enabled` when the connected
 display's EDID advertises HDR (`HDR=auto` in session.conf; `yes`/`no` to
-override). It also enables `--hdr-itm-enabled` (SDR inverse tone map;
-`HDR_ITM=no` to disable) and exposes `HDR_SDR_NITS` / `HDR_ITM_TARGET_NITS`
-tuning knobs.
+override) and exports `FOYER_HDR=1` to the launcher.
+
+**Steam-style SDR-on-HDR sliders** (Settings → Display → HDR, shown only in an
+HDR session): *SDR content brightness* (nits, gamescope default 203) and *SDR
+colour vibrancy* (gamut wideness 0–100 %, 0 = accurate BT.709, 100 = panel
+native). Foyer applies them **live** like Steam does, by setting gamescope's
+X root properties `GAMESCOPE_SDR_ON_HDR_CONTENT_BRIGHTNESS` /
+`GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS` (float bit patterns, `App::set_sdr_on_hdr`),
+and persists them via `foyer-ctl display hdr/set NITS [GAMUT%]` →
+`HDR_SDR_NITS` / `HDR_SDR_GAMUT` in session.conf (session.sh passes them as
+`--hdr-sdr-content-nits` / `--sdr-gamut-wideness` at start). The HDR row
+(Auto/On/Off → `foyer-ctl display hdr/mode`, writes `HDR=`) restarts the session.
+
+**ITM is dead code in gamescope 3.16.23:** `--hdr-itm-enabled` /
+`GAMESCOPE_HDR_ITM_*` only force a full composite; no `pipeline()` call passes
+`itm_enable`, so the BT.2446a shader never runs (also true on gamescope
+master as of 2026-11). `HDR_ITM` now defaults to `no`; no ITM slider until a
+gamescope build actually wires it up.
 
 `foyer-ctl display modes` reports the EDID's HDR capability (`hdr=HDR10 ...`).
 
@@ -87,6 +102,19 @@ findings, box state and next steps: `plans/hdr-ui.md`. Summary:
 - Fallback if the X11 path fails: patch the WSI layer's Wayland FIXME and
   build gamescope from source; or patch gamescope to drop the HDR metadata
   blob for SDR content (TV stays SDR for the UI).
+
+## Air mouse (XING WEI 2.4G, USB 4842:0001)
+
+Foyer reads the remote itself (`foyer/src/input/airmouse.cpp`). Every
+button arrives as an MSC_SCAN HID usage followed by the kernel's EV_KEY;
+the remap (Settings → Air mouse, `[input.airmouse]` in settings.toml) is
+keyed by the usage. Defaults: D-pad `0x0C0042..45` Up/Down/Left/Right,
+OK `0x090001` + Select `0x0C0041` Accept, Back `0x0C0224` + Backspace
+`0x07002A` Back, Home `0x0C0223`, Menu `0x070065`, Mute `0x0C00E2`, Vol
+`0x0C00E9`/`EA`, Mic `0x0C00CF` (unassigned), Power `0x010081` → power menu.
+While Foyer is in front, the button nodes are EVIOCGRAB'd. They are
+released while an app runs. The System Control node (Power) stays grabbed,
+so the remote never reaches acpid's `poweroff`.
 
 ## On the device
 

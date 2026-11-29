@@ -48,8 +48,8 @@ the geobook's HDMI 1.4 could not do HDR at all).
 - VAAPI: `radeonsi` (mesa-va-gallium) — the AMD default; no pin needed
 - session.sh enables `--hdr-enabled` automatically when the connected display's
   EDID advertises HDR (`HDR=auto` in session.conf; `yes`/`no` to override), plus
-  `--hdr-itm-enabled` (SDR inverse tone map; `HDR_ITM=no` to disable) and
-  `HDR_SDR_NITS` / `HDR_ITM_TARGET_NITS` tuning knobs
+  live SDR brightness / vibrancy sliders (`HDR_SDR_NITS` / `HDR_SDR_GAMUT`);
+  ITM is a no-op in gamescope 3.16.23 (see AGENTS.md)
 
 ## Display test results
 

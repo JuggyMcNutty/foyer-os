@@ -59,11 +59,17 @@ GS_ARGS=""
 HDR=${HDR:-auto}
 if [ "$HDR" != no ] && { [ "$HDR" = yes ] || foyer-ctl display modes 2>/dev/null | grep -q '^hdr='; }; then
     GS_ARGS="$GS_ARGS --hdr-enabled"
-    # Our UI is SDR. In an HDR pipeline SDR content looks washed out unless
-    # it is inverse-tone-mapped into the HDR range (HDR_ITM, default yes) or
-    # pinned to a lower SDR white point (HDR_SDR_NITS, default 400 nits).
-    [ "${HDR_ITM:-yes}" = yes ] && GS_ARGS="$GS_ARGS --hdr-itm-enabled"
+    export FOYER_HDR=1   # the launcher shows the live SDR-on-HDR sliders
+    # Our UI is SDR. Steam-style SDR-on-HDR tuning (also adjustable live in
+    # Settings > Display): HDR_SDR_NITS = SDR white in nits (gamescope default
+    # 203), HDR_SDR_GAMUT = SDR gamut wideness 0-100 % (0 = accurate BT.709,
+    # 100 = stretched to the panel's native gamut; empty = gamescope default).
     [ -n "$HDR_SDR_NITS" ] && GS_ARGS="$GS_ARGS --hdr-sdr-content-nits $HDR_SDR_NITS"
+    [ -n "$HDR_SDR_GAMUT" ] && GS_ARGS="$GS_ARGS --sdr-gamut-wideness $(awk -v g="$HDR_SDR_GAMUT" 'BEGIN { printf "%.2f", g / 100 }')"
+    # BT.2446a inverse tone map. Off by default: gamescope 3.16.23 never
+    # compiles it into its composite pipelines (the flag only forces a full
+    # composite), so it has no visible effect there.
+    [ "${HDR_ITM:-no}" = yes ] && GS_ARGS="$GS_ARGS --hdr-itm-enabled"
     [ -n "$HDR_ITM_TARGET_NITS" ] && GS_ARGS="$GS_ARGS --hdr-itm-target-nits $HDR_ITM_TARGET_NITS"
 fi
 # Internal (UI/app render) resolution; defaults to the output size.

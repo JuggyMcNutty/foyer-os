@@ -8,6 +8,7 @@
 #           outputs output/set CARD PROFILE output/restore
 #   display modes mode/get mode/set WxH@R|native|auto mode/confirm mode/revert native
 #           render/set WxH|native
+#           hdr/get hdr/mode auto|on|off hdr/set NITS [GAMUT%]
 #   wifi    status scan connect SSID PSK
 #   bt      status devices scan pair MAC power on|off
 #   net     status
@@ -650,6 +651,39 @@ display:render/set)
     done
     echo "OK"
     ( sleep 1; be_restart_session ) >/dev/null 2>&1 &
+    ;;
+display:hdr/get)
+    # HDR session settings from session.conf: mode (auto|on|off), SDR content
+    # brightness in nits and SDR gamut wideness in % (empty = gamescope default).
+    M=auto; N=""; G=""
+    if [ -r "$SESSION_CONF" ]; then
+        V=$(sed -n 's/^HDR=//p' "$SESSION_CONF" | tail -1)
+        case "$V" in yes) M=on ;; no) M=off ;; esac
+        N=$(sed -n 's/^HDR_SDR_NITS=//p' "$SESSION_CONF" | tail -1)
+        G=$(sed -n 's/^HDR_SDR_GAMUT=//p' "$SESSION_CONF" | tail -1)
+    fi
+    echo "mode=$M"; echo "nits=$N"; echo "gamut=$G"
+    ;;
+display:hdr/mode)
+    case "$1" in auto) V=auto ;; on) V=yes ;; off) V=no ;; *) echo "FAIL bad mode '$1'"; exit 1 ;; esac
+    [ -f "$SESSION_CONF" ] || { echo "FAIL no session.conf"; exit 1; }
+    if grep -q '^HDR=' "$SESSION_CONF"; then sed -i "s/^HDR=.*/HDR=$V/" "$SESSION_CONF"
+    else echo "HDR=$V" >> "$SESSION_CONF"; fi
+    echo "OK"
+    ( sleep 1; be_restart_session ) >/dev/null 2>&1 &
+    ;;
+display:hdr/set)
+    # Persist the SDR-on-HDR sliders (the launcher applies them live through
+    # gamescope's root-window properties; session.sh passes them at start).
+    N="$1"; G="${2:-}"
+    case "$N$G" in *[!0-9]*) echo "FAIL bad value"; exit 1 ;; esac
+    [ -f "$SESSION_CONF" ] || { echo "FAIL no session.conf"; exit 1; }
+    for kv in "HDR_SDR_NITS=$N" "HDR_SDR_GAMUT=$G"; do
+        k=${kv%%=*}
+        if grep -q "^$k=" "$SESSION_CONF"; then sed -i "s/^$k=.*/$kv/" "$SESSION_CONF"
+        else echo "$kv" >> "$SESSION_CONF"; fi
+    done
+    echo "OK"
     ;;
 display:mode/get)
     # Current gamescope output mode from session.conf (WIDTH=/HEIGHT=/RATE=;

@@ -19,7 +19,9 @@ on reboot).
 1. Plug the active adapter into DP-4 → TV new HDMI port. Check the plain Foyer
    UI in HDR mode first: if it already looks right, the whole problem was the
    adapter and gamescope's own SDR→HDR path is enough (no Foyer change needed;
-   then re-evaluate `--hdr-itm-enabled` brightness).
+   then tune with Settings → Display → HDR sliders (SDR brightness /
+   vibrancy, live). Set HDR back to Automatic first: the box is on `HDR=no`
+   until the adapter arrives.
 2. If the SDR UI is still pastel, run the X11 hdrtest (procedure below) and
    compare rows. Middle row right → implement the scRGB path in Foyer
    (step 2 of "Next steps"). Bottom row right → something in the chain treats
@@ -208,9 +210,9 @@ HDR formats, and sends `swapchain_feedback` itself. So:
   the G22→PQ LUT path should handle it. Candidates: single-plane optimization
   skipping `output_tf`, LUT/CTM not applied on this amdgpu kernel, or TV
   metadata handling. The scRGB fix sidesteps it entirely.
-- ITM (`--hdr-itm-enabled`, "only works for SDR input"): does it still apply
-  to scRGB content? Verify visually (if the UI gets too bright, try
-  `HDR_ITM=no`).
+- ITM (`--hdr-itm-enabled`): **resolved — it is a no-op** in gamescope 3.16.23
+  (and master): `itm_enable` is never passed to `pipeline()`, so the shader's
+  `c_itm_enable` spec constant is always false. Explains "tried, no fix".
 - Blending in linear space: semi-transparent overlays composite slightly
   differently (more correct). Visual check.
 - If gamescope 3.16.23's X11 path turns out broken too: fallback options are
