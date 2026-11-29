@@ -12,6 +12,12 @@ for _f in "$HTPC_CONF"/env.d/*; do
     [ -r "$_f" ] && . "$_f"
 done
 export PATH="/usr/local/sbin:/usr/local/bin:$PATH"
+# QtWebEngine apps (Red, jellyfin-desktop) on Qt's xcb platform: without
+# this, Chromium finds no GBM ("Ozone X11 is not available") and falls back
+# to Vulkan rendering, which corrupts the UI under gamescope (overlapping
+# labels, garbage icons, stale layers; seen on the Renoir 705 G5). EGL is
+# clean. A per-box env.d drop-in can still override it.
+export QT_XCB_GL_INTEGRATION=${QT_XCB_GL_INTEGRATION:-xcb_egl}
 # The session runs as root (for now); Chromium and QtWebEngine (Red,
 # jellyfin-desktop) refuse to start as root unless the sandbox is disabled.
 # TODO(foyer-os): run apps as an unprivileged user and drop this.
