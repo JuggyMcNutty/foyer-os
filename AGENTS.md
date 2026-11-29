@@ -71,6 +71,10 @@ gamescope build actually wires it up.
 With `--hdr-enabled`, the Foyer UI (SDR/BT.709) looks **washed out /
 desaturated** on the TV. SDR mode looks correct.
 
+**Current cabling (2026-11-29):** the box is on the TV's 2nd **HDMI 1.4** port
+(4K30, `tmds=300 MHz`, no HDR in the EDID, `HDR=no`) until the active adapter
+arrives. The TV's **HDMI 2.1** port has HDR. Expect 4K30 and no HDR until then.
+
 **Status: blocked on hardware.** The X11+Vulkan+scRGB path is confirmed working
 in gamescope's log (R16G16B16A16_SFLOAT + EXTENDED_SRGB_LINEAR swapchain), but
 the TV still looks pastel, while the Steam Deck in HDR looks right on the same TV

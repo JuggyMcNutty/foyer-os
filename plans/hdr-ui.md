@@ -15,6 +15,9 @@ The box is **back to stock** (session.sh == `.bak` == repo `session/session.sh`;
 Foyer running). The X11 test binary is kept at `/root/hdrtest` (`/tmp` is wiped
 on reboot).
 
+Meanwhile the box runs on the TV's 2nd HDMI 1.4 port (4K30, no HDR in the
+EDID); the HDMI 2.1 port is the HDR target.
+
 ### Next session (when the new adapter arrives)
 1. Plug the active adapter into DP-4 → TV new HDMI port. Check the plain Foyer
    UI in HDR mode first: if it already looks right, the whole problem was the
