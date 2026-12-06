@@ -68,6 +68,9 @@ for p in "$@"; do
     install -Dm755 $S/bin/foyer-ctl $D/usr/bin/foyer-ctl
     install -Dm755 $S/bin/foyer-app $D/usr/bin/foyer-app
     install -Dm755 $S/session.sh $D/usr/lib/foyer/session.sh
+    install -Dm644 $S/gamescope/90-foyer/refresh-switch.lua $D/usr/share/gamescope/scripts/90-foyer/refresh-switch.lua
+    install -Dm644 $S/mpv/refresh-switch.lua $D/usr/lib/foyer/mpv/refresh-switch.lua
+    install -Dm644 $S/mpv/gpu-perf.lua $D/usr/lib/foyer/mpv/gpu-perf.lua
     install -Dm644 $S/udev/60-foyer-net.rules $D/usr/lib/udev/rules.d/60-foyer-net.rules
     for f in $S/*.url $S/iptv.m3u; do install -Dm644 "$f" $D/etc/foyer/$(basename "$f"); done
     printf 'WIDTH=native\nHEIGHT=\nRATE=\n' > $D/etc/foyer/session.conf

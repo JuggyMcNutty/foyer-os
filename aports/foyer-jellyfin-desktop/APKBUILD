@@ -5,7 +5,7 @@ _pkgname=jellyfin-desktop
 pkgver=2.1.0_pre2
 _tag=v2.1.0-pre2
 _mpvqt=2ebbd38bf65d01be9c55d673ecd43c8bb9a6fc8e
-pkgrel=1
+pkgrel=3
 pkgdesc="Jellyfin desktop client (Qt6 + mpv), built for Foyer"
 url="https://github.com/jellyfin/jellyfin-desktop"
 arch="x86_64 aarch64"
@@ -15,7 +15,8 @@ makedepends="cmake samurai qt6-qtbase-dev qt6-qtbase-private-dev qt6-qtwebengine
 	qt6-qtdeclarative-dev qt6-qtdeclarative-private-dev mpv-dev sdl2-dev libcec-dev python3 extra-cmake-modules"
 provides="jellyfin-desktop=$pkgver-r$pkgrel"
 source="$_pkgname-$_tag.tar.gz::https://github.com/jellyfin/jellyfin-desktop/archive/refs/tags/$_tag.tar.gz
-	mpvqt-$_mpvqt.tar.gz::https://invent.kde.org/libraries/mpvqt/-/archive/$_mpvqt/mpvqt-$_mpvqt.tar.gz"
+	mpvqt-$_mpvqt.tar.gz::https://invent.kde.org/libraries/mpvqt/-/archive/$_mpvqt/mpvqt-$_mpvqt.tar.gz
+	foyer-mpv-scripts.patch"
 builddir="$srcdir/$_pkgname-${_tag#v}"
 options="!check"
 
@@ -30,6 +31,14 @@ prepare() {
 	# movie back to the start. Drop the binding here (an inputmaps drop-in in
 	# the profile data dir can override at runtime too).
 	sed -i '/"Home": "step_backward",/d' resources/inputmaps/keyboard.json
+	# Hardware decoding default "copy" -> "enabled" (zero-copy VAAPI). Copy
+	# mode reads every decoded frame back to RAM and re-uploads it: on the
+	# Renoir APU 4K HEVC Main10 HDR decoded at only ~1.5x realtime (vs ~3.8x
+	# zero-copy) and dropped frames in high-bitrate action scenes.
+	sed -i '/"value": "hardwareDecoding"/,/"default"/s/"default": "copy"/"default": "enabled"/' \
+		resources/settings/settings_description.json
+	grep -A4 '"value": "hardwareDecoding"' resources/settings/settings_description.json \
+		| grep -q '"default": "enabled"' || die "hardwareDecoding default patch failed"
 }
 
 build() {
@@ -49,4 +58,5 @@ package() {
 sha512sums="
 7769952d9cafb32f49537dce27c7d9fd390640e4167e6c459384b640cbfbf76a8a925aa648740a6fb04df2ae68699313f647e83d3838c086b3d2cf130b8b0825  jellyfin-desktop-v2.1.0-pre2.tar.gz
 27a0a6932747827db433f6926e26a38d25fa96f99d8d7fd56929557e605f692de47600392a54bd4a554ce7677e85ef50ebd83763b58e047d334f19aab7d6ff27  mpvqt-2ebbd38bf65d01be9c55d673ecd43c8bb9a6fc8e.tar.gz
+4a3e577aad398727c468af0599b8cdd1a2451ddb9b5c3eca0e9c3bd260cb8e36bbe2823f009adb83a2c0ffad73ba30406cf8f10637d91753f5547f2b802a996c  foyer-mpv-scripts.patch
 "

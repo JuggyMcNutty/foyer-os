@@ -3,7 +3,7 @@
 # app wrappers, default config and the runtime dependency set.
 pkgname=foyer-session
 pkgver=3.0.0
-pkgrel=15
+pkgrel=18
 pkgdesc="foyer-os session: gamescope + PipeWire + Foyer on tty1, foyer-ctl, app wrappers"
 url="https://github.com/JuggyMcNutty/foyer-os"
 arch="noarch"
@@ -23,6 +23,11 @@ package() {
 	# code, not config: lives in /usr so upgrades replace it
 	install -Dm755 "$_src"/session.sh "$pkgdir"/usr/lib/foyer/session.sh
 	install -Dm644 "$_src"/backend_openrc.sh "$pkgdir"/usr/lib/foyer/backend_openrc.sh
+	# refresh-rate switching for video: gamescope startup script + mpv script
+	install -Dm644 "$_src"/gamescope/90-foyer/refresh-switch.lua \
+		"$pkgdir"/usr/share/gamescope/scripts/90-foyer/refresh-switch.lua
+	install -Dm644 "$_src"/mpv/refresh-switch.lua "$pkgdir"/usr/lib/foyer/mpv/refresh-switch.lua
+	install -Dm644 "$_src"/mpv/gpu-perf.lua "$pkgdir"/usr/lib/foyer/mpv/gpu-perf.lua
 	install -Dm644 "$_src"/udev/60-foyer-net.rules "$pkgdir"/usr/lib/udev/rules.d/60-foyer-net.rules
 	# compat names from the htpc-* era
 	ln -s foyer-ctl "$pkgdir"/usr/bin/htpc-ctl

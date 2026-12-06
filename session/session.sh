@@ -76,6 +76,17 @@ fi
 RW=${RENDER_WIDTH:-$WIDTH}; RH=${RENDER_HEIGHT:-$HEIGHT}
 [ -n "$RW" ] && GS_ARGS="$GS_ARGS -w $RW"
 [ -n "$RH" ] && GS_ARGS="$GS_ARGS -h $RH"
+# Apps read the UI size (foyer-app: Jellyfin's scale factor).
+export FOYER_RENDER_WIDTH="$RW" FOYER_RENDER_HEIGHT="$RH"
+# Refresh-rate switching for video (24p films at 24 Hz): read by gamescope's
+# startup script /usr/share/gamescope/scripts/90-foyer/refresh-switch.lua.
+# REFRESH_SWITCH=no in session.conf disables it.
+[ "${REFRESH_SWITCH:-yes}" = no ] && FOYER_REFRESH_SWITCH=no || FOYER_REFRESH_SWITCH=yes
+export FOYER_REFRESH_SWITCH
+# GPU clock during video playback (mpv gpu-perf.lua, see foyer-app):
+# GPU_PERF=yes (profile_standard, 700 MHz), high (full clock) or no (auto).
+case "${GPU_PERF:-yes}" in no|high) FOYER_GPU_PERF=$GPU_PERF ;; *) FOYER_GPU_PERF=yes ;; esac
+export FOYER_GPU_PERF
 
 # Audio: PipeWire + pulse compat + WirePlumber. The previous session's
 # daemons survive a gamescope crash/respawn (a half-dead set, e.g. no

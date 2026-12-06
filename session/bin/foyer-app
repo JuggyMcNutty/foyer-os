@@ -35,6 +35,17 @@ read_url() {
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
+# UI scale for apps with a fixed-size layout: render width / 1920, floored to
+# an integer (3840 -> 2, 1920/2560 -> 1). Width from session.sh, else the
+# display's native mode.
+ui_scale() {
+    w=${FOYER_RENDER_WIDTH:-}
+    [ -n "$w" ] || w=$(foyer-ctl display native 2>/dev/null | sed 's/x.*//')
+    case "$w" in ''|*[!0-9]*) echo 1; return ;; esac
+    s=$((w / 1920)); [ "$s" -ge 1 ] || s=1
+    echo "$s"
+}
+
 die() { echo "foyer-app: $*" >&2; exit 127; }
 
 # App id: from a legacy symlink name (htpc-jellyfin -> jellyfin), else first arg
@@ -52,7 +63,43 @@ jellyfin)
         # --fullscreen: the window takes the session's output size (the TV's
         # resolution under gamescope) instead of a 1280x720 window that
         # gamescope upscales.
-        exec jellyfin-desktop --tv --fullscreen "$@"
+        # Jellyfin's TV layout is sized for 1080p: at 4K it renders 1:1 and the
+        # text is tiny. Scale it so the layout matches 1080p (crisp, since Qt
+        # renders at device resolution). JELLYFIN_SCALE (env.d) overrides,
+        # e.g. 1.5 for slightly smaller UI; 1 disables.
+        # Match the TV's refresh rate to the video (24p at 24 Hz) via
+        # gamescope; loaded by our jellyfin-desktop patch. Skipped when
+        # REFRESH_SWITCH=no (session.sh).
+        # GPU clock + scaling: amdgpu's auto DPM leaves the Renoir APU at low
+        # clocks during 4K playback (10-20 fps instead of 24); gpu-perf.lua
+        # pins profile_standard (700 MHz) while a video plays and uses a
+        # cheaper scaler. GPU_PERF=yes|high|no in session.conf.
+        MPV_D=/usr/lib/foyer/mpv
+        WRAP=
+        if [ "${FOYER_REFRESH_SWITCH:-yes}" = yes ] && [ -r $MPV_D/refresh-switch.lua ]; then
+            export FOYER_MPV_SCRIPTS="${FOYER_MPV_SCRIPTS:+$FOYER_MPV_SCRIPTS:}$MPV_D/refresh-switch.lua"
+            WRAP=1
+        fi
+        if [ "${FOYER_GPU_PERF:-yes}" != no ] && [ -r $MPV_D/gpu-perf.lua ]; then
+            export FOYER_MPV_SCRIPTS="${FOYER_MPV_SCRIPTS:+$FOYER_MPV_SCRIPTS:}$MPV_D/gpu-perf.lua"
+            WRAP=1
+        fi
+        if [ -n "$WRAP" ]; then
+            # Safety net: if the player is killed before the mpv scripts can
+            # reset, the TV would stay at 24 Hz (Foyer capped to 24 fps) and
+            # the GPU at full clock. Foyer closes apps with SIGTERM to the
+            # process group; ignore it here (the child still gets it) and
+            # reset after.
+            trap : TERM INT HUP
+            jellyfin-desktop --tv --fullscreen --scale-factor "${JELLYFIN_SCALE:-$(ui_scale)}" "$@"
+            rc=$?
+            [ "${FOYER_REFRESH_SWITCH:-yes}" = yes ] && gamescopectl debug_set_fps_limit 0 >/dev/null 2>&1
+            for _f in /sys/class/drm/card*/device/power_dpm_force_performance_level; do
+                [ -w "$_f" ] && echo auto > "$_f" 2>/dev/null
+            done
+            exit $rc
+        fi
+        exec jellyfin-desktop --tv --fullscreen --scale-factor "${JELLYFIN_SCALE:-$(ui_scale)}" "$@"
     fi
     URL=$(read_url jellyfin)
     [ -n "$URL" ] || die "no jellyfin-desktop and no $HTPC_CONF/jellyfin.url"

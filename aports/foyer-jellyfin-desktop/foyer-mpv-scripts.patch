@@ -1,0 +1,18 @@
+--- a/src/player/PlayerComponent.cpp
++++ b/src/player/PlayerComponent.cpp
+@@ -210,6 +210,15 @@
+   mpv_hook_add(m_mpv->mpv(), 2, "on_preloaded", 0);
+ #endif
+ 
++  // foyer-os: load extra mpv Lua scripts from $FOYER_MPV_SCRIPTS (colon-
++  // separated files). libmpv embedders get no scripts from mpv's config dir,
++  // and the "scripts" option can't be changed after mpv_initialize().
++  for (const QString& script : qEnvironmentVariable("FOYER_MPV_SCRIPTS").split(':', Qt::SkipEmptyParts))
++  {
++    qInfo() << "Loading mpv script" << script;
++    m_mpv->command(QStringList() << "load-script" << script);
++  }
++
+   updateAudioDeviceList();
+   setAudioConfiguration();
+   setVideoConfiguration();
