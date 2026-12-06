@@ -540,8 +540,9 @@ audio:volume/get)
     VOL=$(wpctl get-volume @DEFAULT_SINK@ 2>/dev/null | grep -oE '[0-9.]+' | head -1)
     [ -z "$VOL" ] && VOL=0
     VOLINT=$(awk -v v="$VOL" 'BEGIN { printf "%d", v * 100 + 0.5 }')
-    MUTE=$(wpctl get-volume -l @DEFAULT_SINK@ 2>/dev/null | grep -oE 'MUTED' | head -1)
-    [ -n "$MUTE" ] && MUTE=1 || MUTE=0
+    # wpctl appends " [MUTED]" when muted (there is no -l option: the old
+    # `get-volume -l` call always failed, so the UI always showed unmuted).
+    if wpctl get-volume @DEFAULT_SINK@ 2>/dev/null | grep -q MUTED; then MUTE=1; else MUTE=0; fi
     echo "volume=$VOLINT"
     echo "muted=$MUTE"
     ;;
@@ -568,7 +569,11 @@ audio:sinks)
 audio:outputs)
     # Selectable outputs = card profiles that have a sink and are available:
     #   card<TAB>profile<TAB>description<TAB>active(1/0)
-    pactl list cards 2>/dev/null | awk '
+    # active = the card's current profile AND that card owns the default
+    # sink. Every card has a current profile, so with analog + HDMI on
+    # separate cards both used to show "Active"; only one plays.
+    DEF=$(pactl get-default-sink 2>/dev/null)
+    pactl list cards 2>/dev/null | awk -v def="$DEF" '
         /^Card #/ { card=""; inprof=0 }
         /^\tName: / { card=$2 }
         /^\tProfiles:/ { inprof=1; next }
@@ -582,7 +587,15 @@ audio:outputs)
             desc=substr(line, length(name) + 3); sub(/ \(sinks.*/, "", desc)
             n++; c[n]=card; p[n]=name; d[n]=desc
         }
-        END { for (i=1;i<=n;i++) printf "%s\t%s\t%s\t%d\n", c[i], p[i], d[i], (active[c[i]]==p[i] || index(active[c[i]], p[i] "+")==1) }
+        END {
+            for (i=1;i<=n;i++) {
+                on = (active[c[i]]==p[i] || index(active[c[i]], p[i] "+")==1)
+                # the default sink is alsa_output.<card minus alsa_card.>.<profile>
+                cs = c[i]; sub(/^alsa_card\./, "", cs)
+                if (def != "" && index(def, "alsa_output." cs ".") != 1) on = 0
+                printf "%s\t%s\t%s\t%d\n", c[i], p[i], d[i], on
+            }
+        }
     '
     ;;
 audio:output/set)
