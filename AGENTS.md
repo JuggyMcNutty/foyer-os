@@ -162,6 +162,34 @@ still wrong on a good link):
 - **Tried, no fix (all explained by the adapter):** `--hdr-itm-enabled`,
   `wayland_hdr10_saturation_scale`, scRGB hdrtest.
 
+## Weather widget (foyer r12)
+
+Home-screen card (first element of the first row; OK opens Settings →
+Weather): current conditions + 3-day strip, plus an NWS alert strip for US
+locations. Data sources, both free and key-less:
+
+- **Open-Meteo** — forecast (`api.open-meteo.com/v1/forecast`, variables are
+  `temperature_2m` etc.) and the GUI location search
+  (`geocoding-api.open-meteo.com/v1/search`). Units come from `[weather]
+  units` (celsius default; wind follows km/h ↔ mph).
+- **NWS alerts** — `api.weather.gov/alerts/active?point=lat,lon`; requires an
+  identifying `User-Agent` header. Non-US points return HTTP 400 "out of
+  bounds", which is treated as "no alerts"; the fetch only runs when the
+  geocoded `country_code` is US (manual coordinates: tried, 400 tolerated).
+  Alerts sort severity-desc (Extreme…Minor), top two shown, danger-tinted for
+  Severe/Extreme.
+
+Fetched with curl through Foyer's JobQueue (curl/ca-certificates already ship
+in foyer-session — no new deps). Last good snapshot cached at
+`/var/lib/foyer/state/foyer/weather.cache` (flat text): the card paints on
+cold boot and survives offline; data older than 3 h shows "Updated Xh ago".
+Refresh: startup, every 30 min while no app runs, and "Refresh now" in the
+GUI. Config: `[weather]` in settings.toml (enabled, place, latitude,
+longitude, country, units, forecast_days) + Settings → Weather page.
+Condition icons `data/icons/ui/weather-*.svg`: cloud/moon/bolt line shapes
+derived from Feather (MIT) — attribution in foyer `data/icons/README.md`.
+Tests: `tests/test_weather.cpp` (JSON reader, parsers, cache, settings).
+
 ## Jellyfin playback (jellyfin-desktop, libmpv)
 
 - **Hardware decoding must be `enabled` (zero-copy VAAPI), not upstream's

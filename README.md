@@ -65,6 +65,14 @@ ASSET_BUDGET_MB=64     # Foyer's texture cache budget
 
 For a new board, copy `profiles/generic-x86_64.sh`.
 
+**Weather widget:** the home screen shows a weather card (current conditions +
+3-day strip, plus NWS severe-weather alerts for US locations), configured in
+Settings → Weather (location search, manual coordinates, units). Data:
+[Open-Meteo](https://open-meteo.com) and
+[NWS](https://www.weather.gov/documentation/services-web-api) — both free, no
+API key; the last good snapshot is cached in `/var/lib/foyer/state/foyer/`
+so the card paints instantly and survives offline boots.
+
 **HDR:** the session auto-enables `gamescope --hdr-enabled` when the connected
 display's EDID advertises HDR (`HDR=auto` in `session.conf`; `yes`/`no` to
 override). Steam-style live SDR-on-HDR sliders (brightness, colour vibrancy)
