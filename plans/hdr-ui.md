@@ -1,6 +1,94 @@
-# PLAN — Fix washed-out SDR UI in HDR mode (Foyer → true scRGB output)
+# PLAN — Washed-out HDR picture (cause found: DP→HDMI adapter is DP 1.2)
 
-## Status: BLOCKED on hardware — waiting for an active DP→HDMI 2.0 HDR adapter
+## Status: ROOT CAUSE FOUND (2026-12-02) — hardware; no Foyer/gamescope change
+
+The new "active 4K60 HDR" adapter gave the **same** picture: pastel, washed
+out, with banding in gradients. The link state on the box explains it.
+
+### Measured on the box (DP-4, HDR session running, TV's HDR port)
+
+| Fact | Value | Source |
+|---|---|---|
+| Adapter chip | Parade OUI `00-1C-F8`, device ID `176GB0` = **PS176** (DP 1.2 → HDMI 2.0) | DPCD `0x00500` |
+| DPCD revision | `0x12` (DP 1.2), no extended receiver cap field | DPCD `0x00000`, `0x0000e` |
+| Link | 4 lanes × HBR2 (`0x14`) = 17.28 Gbit/s payload | `DP-4/link_settings` |
+| Adapter HDMI limit | max TMDS **600 MHz**, max 12 bpc (`0b f0 02 11`) | DPCD `0x00080` |
+| TV HDR port | HF-VSDB max TMDS **600 MHz**, "HDMI 2.1 support: no"; 4K60 4:2:0 allowed, 10/12-bit 4:2:0 deep colour | kernel EDID parse, EDID bytes |
+| Mode validation | `Pruned mode 3840 x 2160 (clk 594000) RGB 10-bpc -- Exceed dongle capability` → `Trying with 8 bpc` | dmesg, `drm.debug=0x106` |
+| Stream | `pixel_encoding:RGB, color_depth:8-bpc`, `colorSpace:11` | dmesg `dc_stream_log` |
+| Output | `amdgpu_current_bpc` = 8, `amdgpu_current_colorspace` = `BT2020_RGB` | debugfs `crtc-0` |
+| HDR infoframe | still sent (`HDR SB:01 1a 02 ...`, ST.2084) | dmesg |
+| Colorimetry capability | DPCD `0x02210` (VSC SDP ext. for colorimetry) **never read** | absent from the AUX trace |
+
+### Conclusion
+
+- **Banding:** amdgpu drops to 8 bpc (measured). gamescope renders 10-bit
+  PQ; 8-bit PQ bands. 4K60 RGB 10-bit fails on **two** limits:
+  - HDMI: 742.5 MHz TMDS needed, 600 MHz max on the adapter **and on the TV
+    port** (HDMI 2.0). This is the "Exceed dongle capability" prune. A better
+    adapter does not lift it: 10-bit 4K60 to this TV must be YCbCr 4:2:0
+    (371 MHz) or 4:2:2.
+  - DP: 17.82 Gbit/s needed, 17.28 on HBR2 (adapter-specific).
+  amdgpu only tries 4:2:0 by itself when RGB fails at every depth; RGB 8-bit
+  passes, so it stays there.
+- **Pastel:** BT.2020 RGB over DP needs VSC SDP colorimetry (DP 1.4). A DP 1.2
+  adapter cannot receive it, so the TV most likely gets BT.2020 pixels
+  labelled default/BT.709. **Inferred** from the DPCD facts; the HDMI side
+  (AVI infoframe) was not measured.
+- Consistent with the old results: scRGB row pastel too (the fault is after
+  gamescope), Steam Deck fine on the same TV port (the TV is fine).
+- The earlier doc claim "10-bit (XR30) link at 594 MHz" was wrong: XR30 is
+  the **plane** format; the wire is 8 bpc.
+- The first adapter was never identified; same symptoms, probably the same
+  class of chip.
+
+### Next steps
+
+1. **Hardware:** get a real **DP 1.4** → HDMI 2.0b/2.1 adapter (VSC SDP
+   colorimetry; HBR3 or DSC). Chips: Parade PS196, Synaptics VMM7100, Realtek
+   RTD2173. Listings saying "4K60 HDR" are not proof (this PS176 one did).
+   Expected to fix the **pastel** look (BT.2020 gets signalled).
+2. **Verify a new adapter before anything else** (commands in AGENTS.md):
+   DPCD rev `14`, link `0x1e` (HBR3) or DSC on. Expect `amdgpu_current_bpc`
+   to stay **8** at 4K60 RGB (TMDS limit) and the `Pruned ... 10-bpc` line
+   to remain.
+3. Check the stock Foyer UI in HDR: colours right? Then judge the banding at
+   8-bit. If it is still visible, get 10-bit via YCbCr 4:2:0:
+   `echo 1 > $D/DP-4/force_yuv420_output`, then a modeset (restart the
+   session); confirm with `amdgpu_current_bpc` and the `dc_stream_log`
+   `pixel_encoding` line. Untested. If it works, make it persistent from
+   session.sh for HDR sessions (new foyer-session pkgrel).
+4. Only if the UI is still wrong on a verified, correctly labelled link, go
+   back to the hdrtest / scRGB plan below.
+5. Until then: `HDR=no` gives a correct 4K60 8-bit SDR picture. (Box state
+   2026-12-02: still `HDR=yes`, `HDR_SDR_NITS=403`, `HDR_SDR_GAMUT=100`.)
+
+### Optional experiments with the PS176 adapter (not done)
+
+- **4K30 HDR:** RGB 10-bit fits (371 MHz TMDS, 8.9 Gbit/s). Should remove the banding;
+  the pastel look probably stays (colorimetry signalling still missing).
+- **TV HDR badge:** does the TV switch to its HDR picture mode at session
+  start? Yes → HDR metadata passes, only the gamut label is lost. No → the
+  adapter drops the metadata too.
+- `DP-4/force_yuv420_output` at 4K60: 4:2:0 10-bit fits both limits and
+  the EDID flags 4K60 as 4:2:0-capable, but 4:2:0 over DP is itself a
+  DP 1.3+ (VSC SDP) feature, so a DP 1.2 PS176 may show garbage or nothing.
+  Have ssh ready to write `0` back.
+
+### Box state
+
+Stock (Foyer running). One DP-4 hotplug re-detect was triggered and
+`drm.debug` raised briefly for the trace; restored to 0. `/tmp/hpd.log` on
+the box holds the trace until reboot.
+
+---
+
+# Historical: the scRGB plan (2026-11-28) — superseded, kept for the facts
+
+The sections below predate the root cause. The software facts are still
+valid; the "implement in Foyer" steps are **on hold** (step 4 above).
+
+## Status then: BLOCKED on hardware — waiting for an active DP→HDMI 2.0 HDR adapter
 
 **2026-11-28 (session 2):** the X11 + Vulkan + scRGB path **works on the
 software side** (gamescope log confirms it, see "X11 test result" below) but the

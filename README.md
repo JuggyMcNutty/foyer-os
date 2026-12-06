@@ -68,8 +68,9 @@ For a new board, copy `profiles/generic-x86_64.sh`.
 **HDR:** the session auto-enables `gamescope --hdr-enabled` when the connected
 display's EDID advertises HDR (`HDR=auto` in `session.conf`; `yes`/`no` to
 override). Steam-style live SDR-on-HDR sliders (brightness, colour vibrancy)
-in Settings → Display, persisted as `HDR_SDR_NITS` / `HDR_SDR_GAMUT`. Known issue: the SDR UI looks washed out in
-HDR mode (gamescope SDR-on-HDR gamut) — see `AGENTS.md`.
+in Settings → Display, persisted as `HDR_SDR_NITS` / `HDR_SDR_GAMUT`. Known issue on the EliteDesk: HDR to the TV is washed
+out and banded because the DP→HDMI adapter is only DP 1.2 (8-bit link, no
+BT.2020 signalling) — hardware, see `AGENTS.md`.
 
 ## On the device
 

@@ -12,14 +12,25 @@ picture and `PLAN.md` (historical) for the original design.
 **HP EliteDesk 705 G5 (AMD)** — Ryzen 5 PRO 3400GE (Renoir, Vega 7), 16 GB,
 256 GB NVMe, 4× DP 1.4. `192.168.1.184`, hostname `renoir`,
 `ssh root@192.168.1.184`. Profile: `profiles/elitedesk-705-g5.sh`.
-First foyer-os box with a real HDR link.
+First foyer-os box with working HDR (DP 1.4 → HDMI via a real DP 1.4
+adapter, installed 2026-12-05).
 
 Full hardware facts: `hardwarefacts-elitedesk-705-g5.md`.
 
-The previous boxes are spare:
-- **Geobook 240** (N5030/UHD 605, HDMI 1.4, no HDR) — `hardwarefacts.md`,
-  profile `geobook-240.sh`, was `192.168.1.123` (`htpc`/`streamyboi`).
-- **ideapad 120S** (N3350) — `hardwarefacts-ideapad-120s.md`.
+### Hardware search history
+
+There is **one box, not a fleet** — each earlier board was an iteration in a
+hardware search: we kept upgrading until a board met the display requirements
+(4K first, then HDR). The old boards are just leftovers of that search, kept
+as spares (profiles stay in the repo for reference):
+- **ideapad 120S** (N3350) — first attempt; HDMI-only, no HDR —
+  `hardwarefacts-ideapad-120s.md`.
+- **Geobook 240** (N5030/UHD 605, HDMI 1.4, no HDR) — still short of the
+  requirements — `hardwarefacts.md`, profile `geobook-240.sh`, was
+  `192.168.1.123` (`htpc`/`streamyboi`).
+- **EliteDesk 705 G5** — 4× DP 1.4, the first board that met them. Even then
+  the display requirements weren't fully met until the DP→HDMI **adapter** was
+  swapped for a real DP 1.4 one (see the resolved HDR section below).
 
 ## Build flow
 
@@ -66,21 +77,72 @@ gamescope build actually wires it up.
 
 `foyer-ctl display modes` reports the EDID's HDR capability (`hdr=HDR10 ...`).
 
-### KNOWN ISSUE: SDR UI washed out in HDR mode — fix in progress
+### RESOLVED (2026-12-05): HDR washed out + banding — was the DP 1.2 adapter
 
-With `--hdr-enabled`, the Foyer UI (SDR/BT.709) looks **washed out /
-desaturated** on the TV. SDR mode looks correct.
+Fixed by swapping in a DP 1.4 → HDMI adapter: HDR looks correct on the TV.
+Measured after the swap: link verified/reported HBR3 (`0x1e`), currently
+trained at HBR2 (`0x14`), `amdgpu_current_bpc` = 8, colorspace
+`BT2020_RGB`, `force_yuv420_output` = 0. So it's 8-bit PQ, correctly
+labelled, and it looks fine. 10-bit would need YCbCr 4:2:0 (see below).
+The history below is kept for reference.
 
-**Current cabling (2026-11-29):** the box is on the TV's 2nd **HDMI 1.4** port
-(4K30, `tmds=300 MHz`, no HDR in the EDID, `HDR=no`) until the active adapter
-arrives. The TV's **HDMI 2.1** port has HDR. Expect 4K30 and no HDR until then.
+With `--hdr-enabled`, the picture is **pastel / washed out with banding in
+gradients** on the TV. SDR mode looks correct. **Not a Foyer or gamescope bug:
+do not change software for this.** Full findings: `plans/hdr-ui.md`.
 
-**Status: blocked on hardware.** The X11+Vulkan+scRGB path is confirmed working
-in gamescope's log (R16G16B16A16_SFLOAT + EXTENDED_SRGB_LINEAR swapchain), but
-the TV still looks pastel, while the Steam Deck in HDR looks right on the same TV
-port. Suspect: the current DP→HDMI adapter. An **active 4K60 HDR adapter is on the
-way**, so test it before you change anything in Foyer. The box is stock (Foyer). Full
-findings, box state and next steps: `plans/hdr-ui.md`. Summary:
+**Root cause (measured 2026-12-02, with the new "active 4K60 HDR" adapter):**
+
+- The adapter is a **Parade PS176** (DPCD branch OUI `00-1C-F8`, device ID
+  `176GB0`): **DP 1.2** → HDMI 2.0. DPCD rev `0x12`, max link 4 lanes × HBR2
+  (17.28 Gbit/s), no extended receiver capability field.
+- amdgpu prunes 4K60 RGB 10-bit
+  (`Pruned mode 3840x2160 (clk 594000) RGB 10-bpc -- Exceed dongle capability`)
+  and falls back to **8 bpc**: `amdgpu_current_bpc` = `Current: 8` while the
+  colorspace is `BT2020_RGB` and the HDR10 infoframe is still sent.
+  PQ in 8 bits = the **banding**.
+- **Two limits** block 4K60 RGB 10-bit, and only one is the adapter's:
+  (a) HDMI side: it needs a 742.5 MHz TMDS clock; the adapter (DPCD `0x81` =
+  `f0`) **and the TV's HDR port** (HF-VSDB) both stop at **600 MHz** (HDMI
+  2.0; the kernel reports "HDMI 2.1 support: no" for this EDID). This is
+  what the "Exceed dongle capability" line is about. (b) DP side: 17.82
+  Gbit/s vs 17.28 for HBR2.
+  So 10-bit 4K60 to this TV is only possible as **YCbCr 4:2:0 / 4:2:2** (the
+  EDID allows 4K60 4:2:0 at 10/12-bit), whatever the adapter.
+- BT.2020 RGB over DP is signalled with VSC SDP colorimetry, a **DP 1.4**
+  feature; the driver never even reads that capability on this adapter. The
+  TV most likely gets BT.2020 pixels labelled as default/BT.709 = the
+  **pastel** look (inferred from the DPCD facts, not measured on the HDMI side).
+- The first adapter gave the same picture; the scRGB test row did not help
+  either, which fits: the fault is after gamescope.
+
+**Fix: hardware first, then one software step.** A real **DP 1.4** → HDMI
+2.0b/2.1 adapter (VSC SDP colorimetry; HBR3 or DSC): chips like Parade PS196,
+Synaptics VMM7100, Realtek RTD2173. "4K60 HDR" on the listing proves nothing.
+That should cure the pastel look. For 10-bit at 4K60 the output must also be
+YCbCr 4:2:0 (TMDS limit above): amdgpu picks 8-bit RGB by itself, so expect
+to need `echo 1 > $D/DP-4/force_yuv420_output` + a modeset (untested here),
+or an adapter that converts to 4:2:0/4:2:2 itself. 8-bit PQ on a correctly
+labelled link may already be acceptable. Check any new adapter with the
+commands below before trusting it. Until then run `HDR=no` (4K60 8-bit SDR
+is correct). The box runs `HDR=yes` (TV's HDR port).
+
+```sh
+D=/sys/kernel/debug/dri/0000:0a:00.0
+cat $D/crtc-0/amdgpu_current_bpc $D/crtc-0/amdgpu_current_colorspace  # want 10 + BT2020_RGB
+cat $D/DP-4/link_settings              # 0x14 = HBR2 (too slow), 0x1e = HBR3
+# adapter identity + prune reasons (re-detects DP-4, the screen blinks):
+dmesg -c >/dev/null; echo 0x106 > /sys/module/drm/parameters/debug
+echo 1 > $D/DP-4/trigger_hotplug; sleep 3; echo 0 > /sys/module/drm/parameters/debug
+dmesg | grep -E "0x00000 AUX|0x00500 AUX|Pruned mode|color_depth"
+```
+(`0x00000` byte 0 = DPCD rev, want `14`; `0x00500` = branch OUI + device ID.)
+
+**Untested with this adapter:** 4K30 HDR (RGB 10-bit = 371 MHz, fits both
+limits; should cure the banding, probably not the pastel look) and whether
+the TV shows its HDR badge.
+
+Software facts that stay valid (for a later true-HDR UI, only if the UI is
+still wrong on a good link):
 
 - Foyer runs as an **X11/XWayland + OpenGL** client (SDL3 falls back to
   XWayland: gamescope 3.16.23 lacks the fifo-v1 protocol). X11 = sRGB8888,
@@ -94,18 +156,69 @@ findings, box state and next steps: `plans/hdr-ui.md`. Summary:
   (via the `GAMESCOPE_HDR_OUTPUT_FEEDBACK` X11 property) but **never to
   native Wayland clients** (hardcoded `hdrOutput = false // FIXME` in the
   WSI layer, gamescope 3.16.23).
-- **The path that works:** keep Foyer on X11/XWayland, force the **Vulkan**
-  renderer with `SDL_COLORSPACE_SRGB_LINEAR` output (SDL3 3.4.10 is on the
-  box), and linearize Foyer's 8-bit colors in `Canvas` (SDL hardware-decodes
-  sRGB textures; no texture changes). Gated on a `FOYER_HDR=1` env from
-  session.sh.
-- **Next:** with the new adapter, check the stock UI first, then run the X11 hdrtest
-  (`out/hdrtest/`, binary at `/root/hdrtest` on the box). Implement in Foyer
-  (pkgrel 7→8) only if the stock UI is still pastel and the scRGB row looks right.
-- **Tried, no fix:** `--hdr-itm-enabled`, `wayland_hdr10_saturation_scale`.
-- Fallback if the X11 path fails: patch the WSI layer's Wayland FIXME and
-  build gamescope from source; or patch gamescope to drop the HDR metadata
-  blob for SDR content (TV stays SDR for the UI).
+- The X11 + **Vulkan** renderer + `SDL_COLORSPACE_SRGB_LINEAR` path is
+  confirmed in gamescope's log (hdrtest: `out/hdrtest/`, binary at
+  `/root/hdrtest` on the box). Not implemented in Foyer.
+- **Tried, no fix (all explained by the adapter):** `--hdr-itm-enabled`,
+  `wayland_hdr10_saturation_scale`, scRGB hdrtest.
+
+## Jellyfin playback (jellyfin-desktop, libmpv)
+
+- **Hardware decoding must be `enabled` (zero-copy VAAPI), not upstream's
+  default `copy`.** In copy mode each decoded frame goes GPU → RAM → GPU: on
+  the Renoir box 4K HEVC Main10 HDR (72 Mbit/s) decoded at ~1.5× realtime
+  vs ~3.8× zero-copy (ffmpeg benchmark), and playback dropped frames / hit
+  A/V desync in action scenes. The `foyer-jellyfin-desktop` APKBUILD patches
+  the default (pkgrel 2). Existing profiles keep their stored value: check
+  `/var/lib/foyer/share/jellyfin-desktop/profiles/*/jellyfin-desktop.conf`
+  (`"hardwareDecoding"`) or Settings → Video → Hardware Decoding.
+- Verify in `.../profiles/*/logs/jellyfin-desktop.log`:
+  `Using hardware decoding (vaapi)` (no `-copy`), no `desynchronisation`.
+- The `VK_KHR_video_decode_queue` errors are harmless: RADV has no Vulkan
+  video on Renoir, so mpv falls back to VAAPI.
+- **Refresh-rate switching (24p judder fix, 2026-12-05).** The TV plays films
+  at 24 Hz instead of 3:2 pulldown at 60 Hz. Pieces:
+  - `session/gamescope/90-foyer/refresh-switch.lua` →
+    `/usr/share/gamescope/scripts/90-foyer/`: a gamescope startup script that
+    sets convar `drm_allow_dynamic_modes_for_external_display` (off by
+    default for external displays; it must be set **before** the connector
+    is probed, so `gamescopectl` at runtime is too late). Then
+    `gamescopectl` lists `ValidRefreshRates: 24, 25, 30, 50, 60`.
+  - `session/mpv/refresh-switch.lua` → `/usr/lib/foyer/mpv/`: an mpv script
+    that runs `gamescopectl debug_set_fps_limit N` for the video's fps
+    (gamescope picks the highest valid rate that is a multiple of N, and
+    caps the app at N fps), `0` 3 s after playback ends or on shutdown. It
+    skips rates the top rate already divides (30/60 fps stay at 60 Hz). It
+    also sets `display-fps-override` to the real rate.
+  - jellyfin-desktop patch `foyer-mpv-scripts.patch`: loads the scripts
+    listed in `$FOYER_MPV_SCRIPTS` (`load-script`; libmpv reads no
+    config-dir scripts, and the `scripts` option can't be changed after
+    init).
+  - `foyer-app jellyfin` exports `FOYER_MPV_SCRIPTS` and stays as a wrapper
+    (ignores SIGTERM) so it can run `debug_set_fps_limit 0` after
+    jellyfin-desktop exits, even after a SIGKILL. Without that, the TV would
+    stay at 24 Hz and Foyer capped at 24 fps.
+  - `REFRESH_SWITCH=no` in session.conf turns it off (session.sh →
+    `FOYER_REFRESH_SWITCH`).
+  - Each switch is a modeset: the TV blanks for ~1–2 s when playback
+    starts and stops. Measured: 4K24 = 297 MHz pixel clock, and amdgpu then
+    runs **12 bpc** (vs 8 at 4K60).
+  - Check: `XDG_RUNTIME_DIR=/run/foyer GAMESCOPE_WAYLAND_DISPLAY=gamescope-0
+    gamescopectl` (rates), `grep -m1 mode: $D/state` (current mode), mpv
+    log lines `[refresh_switch]` in the jellyfin-desktop log.
+- **GPU clock + scaling during playback (2026-12-06).** amdgpu's auto DPM
+  keeps the Renoir GPU at ~200 MHz during 4K playback (bursty load, the SMU
+  never ramps), and mpv drops ~half the frames (24 Hz and 60 Hz alike;
+  gamescope's HDR composite alone is ~45 % of the GPU). Full clock (`high`,
+  1300/1333 MHz) fixes it at ~27 W package. Cheaper: `profile_standard`
+  (700/933 MHz) + mpv `scale=catmull_rom`, no sigmoid/linear/correct
+  downscaling: 1 drop/60 s at ~18 W (auto ~12 W but unwatchable; lanczos
+  defaults at 700 MHz ~80 drops/20 s). `session/mpv/gpu-perf.lua`
+  (→ `/usr/lib/foyer/mpv/`) does both while a video plays, `auto` when idle;
+  `foyer-app` resets to `auto` after the player exits. `GPU_PERF=yes|high|no`
+  in session.conf. Log lines `[gpu_perf]`. Measured with RAPL
+  (`/sys/class/powercap/intel-rapl:0/energy_uj`) + mpv `frame-drop-count`.
+  Untested: the 3832x1600 HDR10/DV HEVC films at 700 MHz (use `high` if they drop).
 
 ## Air mouse (XING WEI 2.4G, USB 4842:0001)
 
@@ -138,4 +251,7 @@ so the remote never reaches acpid's `poweroff`.
 - `foyer` is a git submodule (pinned tag); `foyer-os` is the build framework.
 - Never exec on the host (outside the distrobox) without approval; all build
   tooling runs in the bwrap sandbox.
+- When the user corrects a fact or framing in conversation, update the
+  relevant docs (this file, `README.md`, `hardwarefacts*.md`, `plans/`) in
+  the same change.
 - Keep `foyer-ctl` busybox-awk clean (POSIX sh + awk).
