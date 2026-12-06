@@ -164,7 +164,8 @@ still wrong on a good link):
 
 ## Weather widget (foyer r12)
 
-Home-screen card (first element of the first row; OK opens Settings →
+Non-focusable panel parked in the top-right corner of the home tab (hero
+area) — never in the focus order; configured in Settings →
 Weather): current conditions + 3-day strip, plus an NWS alert strip for US
 locations. Data sources, both free and key-less:
 

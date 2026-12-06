@@ -65,9 +65,10 @@ ASSET_BUDGET_MB=64     # Foyer's texture cache budget
 
 For a new board, copy `profiles/generic-x86_64.sh`.
 
-**Weather widget:** the home screen shows a weather card (current conditions +
-3-day strip, plus NWS severe-weather alerts for US locations), configured in
-Settings → Weather (location search, manual coordinates, units). Data:
+**Weather widget:** the home screen shows a weather panel parked in the
+top-right corner (current conditions + 3-day strip, plus NWS severe-weather
+alerts for US locations), configured in Settings → Weather (location search,
+manual coordinates, units). Data:
 [Open-Meteo](https://open-meteo.com) and
 [NWS](https://www.weather.gov/documentation/services-web-api) — both free, no
 API key; the last good snapshot is cached in `/var/lib/foyer/state/foyer/`
