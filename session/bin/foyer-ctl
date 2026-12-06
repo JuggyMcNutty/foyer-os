@@ -547,13 +547,26 @@ audio:volume/get)
     echo "muted=$MUTE"
     ;;
 audio:volume/set)
-    wpctl set-volume @DEFAULT_SINK@ "$1%" 2>/dev/null
+    # Cap at 100%: boost beyond unity distorts on this hardware, and a guest
+    # holding Right on the volume row must not be able to cause that.
+    n=$1
+    case "$n" in ''|*[!0-9]*) n=0 ;; esac
+    [ "$n" -gt 100 ] && n=100
+    wpctl set-volume @DEFAULT_SINK@ "$n%" 2>/dev/null
     ;;
 audio:volume/up)
-    wpctl set-volume @DEFAULT_SINK@ 5%+ 2>/dev/null
+    # +5% steps, absolute and clamped at the 100% cap (wpctl's own relative
+    # "5%+" would happily boost past unity).
+    cur=$(wpctl get-volume @DEFAULT_SINK@ 2>/dev/null | awk '{v=int($2*100+0.5); print (v>100?100:v)}')
+    [ -z "$cur" ] && cur=0
+    n=$((cur + 5)); [ "$n" -gt 100 ] && n=100
+    wpctl set-volume @DEFAULT_SINK@ "$n%" 2>/dev/null
     ;;
 audio:volume/down)
-    wpctl set-volume @DEFAULT_SINK@ 5%- 2>/dev/null
+    cur=$(wpctl get-volume @DEFAULT_SINK@ 2>/dev/null | awk '{v=int($2*100+0.5); print v}')
+    [ -z "$cur" ] && cur=0
+    n=$((cur - 5)); [ "$n" -lt 0 ] && n=0
+    wpctl set-volume @DEFAULT_SINK@ "$n%" 2>/dev/null
     ;;
 audio:mute/toggle)
     wpctl set-mute @DEFAULT_SINK@ toggle 2>/dev/null
