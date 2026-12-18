@@ -170,14 +170,79 @@ amazon|twitch)
     have chromium || die "command not found: chromium"
     run_sdr chromium $CHROMIUM_ARGS "$URL"
     ;;
+vacuumtube)
+    # VacuumTube (on trial next to Red): an Electron wrapper around
+    # youtube.com/tv with ad blocking, SponsorBlock and a codec filter. The
+    # app is the foyer-vacuumtube package. electron is not in Alpine's 3.24
+    # repos: it comes from the Alpine electron maintainer's apk repo
+    # (AGENTS.md). Unlike Alpine's QtWebEngine it is built with VA-API.
+    VT=/usr/lib/vacuumtube
+    have electron || die "command not found: electron"
+    [ -r $VT/app.asar ] || die "missing $VT/app.asar (package foyer-vacuumtube)"
+    # First start: our defaults (fullscreen, no self-update, no discovery by
+    # phones that cast, AV1 hidden: this GPU decodes VP9 and H.264 in
+    # hardware, not AV1). They are copied under another name and moved into
+    # place: VacuumTube discards a config that is not complete and uses its
+    # own defaults, and a config.json that exists is not written again here.
+    # If the copy fails, the app starts without it.
+    VT_CONF=${XDG_CONFIG_HOME:-$HOME/.config}/VacuumTube
+    if [ ! -e "$VT_CONF/config.json" ] && [ -r $VT/config.default.json ]; then
+        mkdir -p "$VT_CONF" && cp $VT/config.default.json "$VT_CONF/config.json.new" \
+            && mv "$VT_CONF/config.json.new" "$VT_CONF/config.json"
+        rm -f "$VT_CONF/config.json.new"
+    fi
+    run_sdr electron $NOSANDBOX $VT/app.asar --fullscreen "$@"
+    ;;
 iptv)
+    # Live TV: mpv with a channel browser for the remote (iptv.lua).
+    # Channel list: $HTPC_CONF/iptv.url holds the URL of an M3U playlist
+    # (default: iptv-org's US list) or a local path. A URL is fetched when
+    # it is new and then at most every 12 h; the copy is cached, so the tile
+    # also opens offline. Without iptv.url: $HTPC_CONF/iptv.m3u. The streams
+    # are SDR, so the output is switched as for the browser apps (run_sdr).
     have mpv || die "command not found: mpv"
+    MPV_D=/usr/lib/foyer/mpv
+    for _f in $MPV_D/iptv.lua $MPV_D/iptv.conf; do
+        [ -r "$_f" ] || die "missing $_f (package foyer-session)"
+    done
+    TV_D=${XDG_STATE_HOME:-/var/lib/foyer/state}/iptv
+    mkdir -p "$TV_D"
     SRC=$(read_url iptv)
-    [ -n "$SRC" ] || SRC="$HTPC_CONF/iptv.m3u"
-    run_app "" mpv --fs --loop-playlist --really-quiet --osd-level=1 "$SRC"
+    case "$SRC" in
+    http://*|https://*)
+        LIST=$TV_D/playlist.m3u
+        # Fetch when there is no list, when it is older than 12 h or when it
+        # came from another URL (playlist.url holds the URL of the cached
+        # list). At most 5 s to connect: offline, the tile must not sit for
+        # 20 s before mpv comes up with the cached list. At most 8 MiB are
+        # taken (the default list has about 400 kB). A failed fetch leaves
+        # both files alone: the old list is used and the next start tries
+        # again.
+        if [ ! -s "$LIST" ] || [ -n "$(find "$LIST" -mmin +720 2>/dev/null)" ] \
+            || [ "$(cat "$TV_D/playlist.url" 2>/dev/null)" != "$SRC" ]; then
+            if curl -fsSL --connect-timeout 5 --max-time 20 --max-filesize 8388608 -o "$LIST.new" "$SRC" && grep -q '^#EXTINF' "$LIST.new"; then
+                mv "$LIST.new" "$LIST" && printf '%s\n' "$SRC" > "$TV_D/playlist.url"
+            else
+                rm -f "$LIST.new"
+                echo "foyer-app: could not refresh $SRC" >&2
+            fi
+        fi
+        [ -s "$LIST" ] || die "no channel list: cannot fetch $SRC"
+        ;;
+    "") LIST=$HTPC_CONF/iptv.m3u ;;
+    *) LIST=$SRC ;;
+    esac
+    # a file that can be read: -r alone also holds for a directory
+    { [ -f "$LIST" ] && [ -r "$LIST" ]; } || die "no channel list: $LIST"
+    # -append: iptv.conf sets script options too
+    set -- --no-config --include=$MPV_D/iptv.conf --script=$MPV_D/iptv.lua \
+        --script-opts-append="iptv-playlist=$LIST" --script-opts-append="iptv-state=$TV_D/state.json"
+    # the cheap scaler for the Renoir APU (its clock part is off by default)
+    [ -r $MPV_D/gpu-perf.lua ] && set -- "$@" --script=$MPV_D/gpu-perf.lua
+    run_sdr mpv "$@"
     ;;
 *)
-    echo "usage: foyer-app {jellyfin|youtube|amazon|twitch|iptv}" >&2
+    echo "usage: foyer-app {jellyfin|youtube|vacuumtube|amazon|twitch|iptv}" >&2
     exit 2
     ;;
 esac

@@ -1,0 +1,11 @@
+{
+    "fullscreen": true,
+    "auto_update": false,
+    "device_discoverability": false,
+    "sponsorblock": true,
+    "h264ify": true,
+    "h264ify_disable_av1": true,
+    "h264ify_disable_vp9": false,
+    "h264ify_disable_vp8": false,
+    "h264ify_disable_webm": false
+}

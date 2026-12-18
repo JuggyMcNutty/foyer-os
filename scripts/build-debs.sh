@@ -71,6 +71,8 @@ for p in "$@"; do
     install -Dm644 $S/gamescope/90-foyer/refresh-switch.lua $D/usr/share/gamescope/scripts/90-foyer/refresh-switch.lua
     install -Dm644 $S/mpv/refresh-switch.lua $D/usr/lib/foyer/mpv/refresh-switch.lua
     install -Dm644 $S/mpv/gpu-perf.lua $D/usr/lib/foyer/mpv/gpu-perf.lua
+    install -Dm644 $S/mpv/iptv.lua $D/usr/lib/foyer/mpv/iptv.lua
+    install -Dm644 $S/mpv/iptv.conf $D/usr/lib/foyer/mpv/iptv.conf
     install -Dm644 $S/udev/60-foyer-net.rules $D/usr/lib/udev/rules.d/60-foyer-net.rules
     for f in $S/*.url $S/iptv.m3u; do install -Dm644 "$f" $D/etc/foyer/$(basename "$f"); done
     printf 'WIDTH=native\nHEIGHT=\nRATE=\n' > $D/etc/foyer/session.conf
@@ -90,7 +92,7 @@ exit 0
 PI
     mkdir -p $D/DEBIAN && mv $D/DEBIAN.postinst $D/DEBIAN/postinst && chmod 755 $D/DEBIAN/postinst
     mkdeb foyer-session "$FOYER_VER-$DEB_REV" all "$SESSION_DEPS" "foyer-os session: gamescope + PipeWire + Foyer on tty1" \
-        /etc/foyer/session.conf /etc/foyer/jellyfin.url /etc/foyer/amazon.url /etc/foyer/twitch.url /etc/foyer/iptv.m3u
+        /etc/foyer/session.conf /etc/foyer/jellyfin.url /etc/foyer/amazon.url /etc/foyer/twitch.url /etc/foyer/iptv.url /etc/foyer/iptv.m3u
     ;;
   foyer-update)
     install -Dm755 /work/session/bin/foyer-update $D/usr/bin/foyer-update

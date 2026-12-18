@@ -20,7 +20,7 @@ big-picture launcher**, built for a specific device from a **profile**.
 |---|---|
 | `foyer/` | The launcher (git submodule, `JuggyMcNutty/foyer`) |
 | `session/` | `session.sh` (tty1 → PipeWire + gamescope + Foyer), `foyer-ctl` (system control backend), `foyer-app` (app wrappers), `foyer-update`, default URLs |
-| `aports/` | APKBUILDs: `foyer`, `foyer-session`, `foyer-update`, `foyer-sdl3_image`, `foyer-red`, `foyer-jellyfin-desktop` |
+| `aports/` | APKBUILDs: `foyer`, `foyer-session`, `foyer-update`, `foyer-sdl3_image`, `foyer-red`, `foyer-jellyfin-desktop`, `foyer-vacuumtube` (on trial, not in the default build set) |
 | `profiles/` | Device profiles (`elitedesk-705-g5`, `geobook-240`, `ideapad-120s`, `generic-x86_64`, `qemu`) + `base/<distro>.pkgs` logical→package maps |
 | `scripts/` | `alpine-env.sh`, `build-apks.sh`, `make-image.sh`, `provision.sh`, `boot-test.sh` (+ Debian equivalents), `test.sh` |
 | `tests/` | Regression tests for the session scripts; `scripts/test.sh` runs them in the Alpine sandbox (busybox ash, mpv and LuaJIT as on the device) |
@@ -79,11 +79,11 @@ so the card paints instantly and survives offline boots.
 display's EDID advertises HDR (`HDR=auto` in `session.conf`; `yes`/`no` to
 override). Steam-style live SDR-on-HDR sliders (brightness, colour vibrancy)
 in Settings → Display, persisted as `HDR_SDR_NITS` / `HDR_SDR_GAMUT`.
-Browser-based apps (YouTube, Amazon, Twitch) are SDR-only: while one runs the
-output switches to SDR, so gamescope scans the app out directly instead of
-compositing every frame into HDR (`SDR_APPS=no` keeps HDR on; the TV re-syncs
-for a moment at app start and exit). On the EliteDesk, HDR needs a real
-DP 1.4 → HDMI adapter (see `AGENTS.md`).
+Browser-based apps (YouTube, Amazon, Twitch) and Live TV are SDR-only: while
+one runs the output switches to SDR, so gamescope scans the app out directly
+instead of compositing every frame into HDR (`SDR_APPS=no` keeps HDR on; the
+TV re-syncs for a moment at app start and exit). On the EliteDesk, HDR needs
+a real DP 1.4 → HDMI adapter (see `AGENTS.md`).
 
 **GPU clock (AMD):** amdgpu's automatic clocking stays near 200 MHz under a
 4K session and frames get dropped (launcher 20 fps, video 15 fps). The
@@ -96,6 +96,15 @@ clock applies at the next boot.
 Measuring tools:
 `scripts/debug/` (frame pacing from DRM tracepoints, DevTools client, key
 injection), described in `AGENTS.md`.
+
+**Live TV:** the `iptv` tile is mpv with a channel browser for the remote
+(`session/mpv/iptv.lua`): Up/Down change the channel, OK opens the channel
+list, Left the groups, Right marks a favourite, Back closes a list or leaves.
+The channels come from the M3U playlist named in `/etc/foyer/iptv.url`
+(default: iptv-org's US list), fetched when it is new or older than 12 h and
+cached. The playlist is remote data: only network streams over protocols that
+mpv marks as safe are taken. It has no guide and no recording; for those see
+`plans/iptv.md` (Jellyfin Live TV).
 
 ## On the device
 

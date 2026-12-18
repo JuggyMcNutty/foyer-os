@@ -96,9 +96,9 @@ export FOYER_REFRESH_SWITCH
 foyer-ctl sys gpu/clock >/dev/null 2>&1
 case "${GPU_PERF:-yes}" in no|playback) FOYER_GPU_PERF=$GPU_PERF ;; *) FOYER_GPU_PERF=session ;; esac
 export FOYER_GPU_PERF
-# SDR-only apps (browser-based: YouTube, Amazon, Twitch) on an HDR session:
-# foyer-app turns gamescope's HDR output off while they run. SDR_APPS=no
-# keeps HDR on for them.
+# SDR-only apps (browser-based: YouTube, Amazon, Twitch; and Live TV) on an
+# HDR session: foyer-app turns gamescope's HDR output off while they run.
+# SDR_APPS=no keeps HDR on for them.
 [ "${SDR_APPS:-yes}" = no ] && FOYER_SDR_APPS=no || FOYER_SDR_APPS=yes
 export FOYER_SDR_APPS
 

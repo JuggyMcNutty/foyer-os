@@ -1,0 +1,38 @@
+# Maintainer: JuggyMcNutty <JuggyMcNutty@users.noreply.github.com>
+# VacuumTube: an Electron wrapper around YouTube's TV interface
+# (youtube.com/tv). On trial as an alternative to Red (foyer-red).
+#
+# Only the app is packaged: upstream's app.asar is plain JavaScript (no
+# native modules), taken from the release tarball; the bundled glibc
+# Electron in there is not used. It runs on the system electron, which
+# Alpine 3.24 does not ship: install that first from the Alpine electron
+# maintainer's apk repo (AGENTS.md, "VacuumTube"). Not in build-apks.sh's
+# default set: build with `scripts/build-apks.sh foyer-vacuumtube`.
+pkgname=foyer-vacuumtube
+_pkgname=VacuumTube
+pkgver=2.1.1
+pkgrel=1
+pkgdesc="VacuumTube YouTube TV client (app only, runs on the system electron), built for Foyer"
+url="https://github.com/shy1132/VacuumTube"
+arch="noarch"
+license="MIT"
+depends="electron libva mesa-va-gallium"
+options="!check !strip"
+source="$_pkgname-$pkgver-x64.tar.gz::https://github.com/shy1132/VacuumTube/releases/download/v$pkgver/VacuumTube-x64.tar.gz
+	config.default.json
+	vacuumtube.toml"
+builddir="$srcdir"
+
+package() {
+	install -Dm644 "$srcdir"/VacuumTube-x64/resources/app.asar "$pkgdir"/usr/lib/vacuumtube/app.asar
+	# copied to ~/.config/VacuumTube/config.json by foyer-app on the first start
+	install -Dm644 "$srcdir"/config.default.json "$pkgdir"/usr/lib/vacuumtube/config.default.json
+	# Foyer tile (add "vacuumtube" to a row in /etc/foyer/layout.toml)
+	install -Dm644 "$srcdir"/vacuumtube.toml "$pkgdir"/usr/share/foyer/apps.d/vacuumtube.toml
+}
+
+sha512sums="
+014440053ae0f3d45857e158b14bed6f0a7d94cd94a672d97c66d897313e96fe3efa75b7e0f8fa2355305ba1eab113865e0fd9a8838f9769ed9de374fe715cef  VacuumTube-2.1.1-x64.tar.gz
+62a5686e2aca82fdbe9e5f3a3e41eeefebc4418f4b0074516c2f68e3ca7cb5d33b6b01c94b98fc3e310656bcae1ea2b86bbfb8644454ee295eed7122f705e9a7  config.default.json
+d361063f2533ea2509aeea5986fd06035ec426613de790e88efe61ef38fd613062f13780b1d2f13d8443dd57e75c02c8ff5f6384a126006671c0d5aadbba438f  vacuumtube.toml
+"

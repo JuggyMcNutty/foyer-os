@@ -154,12 +154,37 @@ Neither option alone gives both a guide grid and channel up/down; together they 
 
 ## Not verified
 
-- Anything on the box itself.
+- Anything on the box itself, beyond the short trial below.
 - Automatic remote-key navigation quality of Jellyfin's guide beyond what the source shows (TV-layout focus code exists).[125]
 - Whether the uosc helper binary runs on musl (not needed for the playlist menu, as far as the README shows).[39]
 - That streamlink 8.4.0 in Alpine 3.24 contains the March 2026 Pluto fix.[35][92]
 - Hypnotix, EngPlayer, yuki-iptv and nodecast-tv behaviour with a remote.
 - How well the i.mjh.nz guides match the FAST playlists.
+
+## Trial on the box, 2026-12-17
+
+Server 10.11.5, jellyfin-desktop 2.1.0-pre2, 4K60 HDR session at 700 MHz. The user added the iptv-org US playlist as M3U tuner, `https://epg.kanya.io/us/guide.xml.gz` as XMLTV provider and a recordings folder. Channels were started with the server's "play on this device" command (`ApiClient.sendPlayCommand` from the app's own web session, through DevTools), not with the remote. The trial was cut short after 8 minutes: the user was at the TV and the commands reached their session.
+
+- Imported: 1,538 channels (Jellyfin also takes the `[Geo-blocked]` and `[Not 24/7]` entries that the mpv tile leaves out), 437 with a programme on now; the latest programme in the guide starts 12-19 06:30 UTC.
+- **NBC News NOW played.** 1920x1080 H.264 at 30 fps, VA-API decode, 29.97 fps on screen with every frame held 2 refreshes. Path as the server reports it: direct play failed (`DirectPlayError`), then its HLS remux with video and audio copied. GPU time per frame at 700 MHz: 20 ms in jellyfin-desktop plus 11.5 ms for gamescope's HDR composite (Jellyfin stays HDR). A 60 fps channel has 16.7 ms per frame, so it should not fit; none was played.
+- **Channel start is slow:** 25 s from the command to the picture for NBC News NOW (9 s until the stream URL, 16 s more until the first frame), 19 s for At Home with Family Handyman (720p). The tuner's "Simultaneous stream limit" was not read.
+- ABC News Live 1: no picture 32 s after the command, when the next command cancelled it. The mpv tile played this channel the same evening.
+- Stadium: the server answered HTTP 500 for the stream.
+- The web client logged `Uncaught Error: player cannot be null` twice: when Stadium failed while another channel was playing, and when a channel was stopped 4 s after it started.
+- **User report: Jellyfin drew icons over other content in the Live TV tab.** Not reproduced and not captured: the one screenshot of that session (Programs tab, 4 s before a test command arrived) is clean. Whether it comes from the error above, from the test commands, from the guide data or from something else is open.
+- **The box has no time zone (UTC).** The app's clock and every guide time are 6 h ahead of US Central. `foyer-ctl sys timezone/cycle` only knows UTC, New York, London and Berlin.
+- **Guide feed** (the file itself, same evening): real listings for 432 of the 1,333 playlist channels the tile keeps (32 %), reaching 1.5 days ahead. 383 of the feed's 1,194 channels also carry one block of about three days named after the channel; Jellyfin shows those under "On Now" in place of the programme (all four cards on the screenshot).
+- Not tested: the guide and channel changes by remote, a 60 fps or interlaced channel, a TS channel, recording. A timer for the programme then on CBS News 24/7 was created and could not be stopped or checked once the app was closed.
+
+## The mpv tile as built (foyer-session r24)
+
+Option 2 above was built as `foyer-app iptv` with `session/mpv/iptv.lua` and `session/mpv/iptv.conf`. Where it differs from the plan, and what the code reviews of 2026-12-18 changed:
+
+- No separate config dir: mpv starts with `--no-config --include=iptv.conf`. The channel browser is our own script on mpv's `mp.input` select lists (groups, favourites, last channel), not `select.lua`'s playlist menu, and there is no `loop-playlist`.
+- **Reconnect:** `reconnect_streamed=1` only. `reconnect_on_network_error` (point 3 above, and "Playback on a TV") is left out: it also repeats the first connection, each try with the whole `network-timeout`. A server that takes the connection and never answers then showed a black screen for 87 s before "No signal", against 15 s without the option (both measured in the sandbox, mpv 0.41.0). A stream that breaks off is still connected again (waits of 0, 1, 3 and 7 s).
+- **The playlist is treated as untrusted.** Only protocols that mpv itself marks as safe network protocols are taken (http, https, rtmp, rtmps, rtsp, rtsps, rtp, srt, mms, mmsh). `udp://` is left out on purpose: mpv treats what arrives on a UDP port like a file the user opened, so whoever can send the box a datagram could make it read and write local files. Titles, group names, user agents and referrers lose their control characters and the bytes that never occur in UTF-8 (0xC0, 0xC1, 0xF5 to 0xFF), each replaced by a blank: the OSD of mpv 0.41 takes U+0092 as an escape code and U+0091 as the mark of an OSD symbol, that of mpv 0.40 (the Debian images) the bytes 0xFD and 0xFE as escape codes and 0xFF as that mark. Valid UTF-8 stays as it is. A line of more than 4096 bytes is not read, and the fetch stops at 8 MiB.
+- **Keys:** while a list is open, mpv's console owns the keys and the pointer, so iptv.lua puts a key section of its own on top 0.1 s after the list opens: Back closes the list, OK chooses the highlighted row wherever the pointer is, and pointer movement is taken and does nothing (in the console the highlight follows a pointer that moves over a row, and an air mouse's pointer moves with the hand). In the first 0.1 s after a list has opened a key and the pointer still have the console's meaning. `window-dragging=no`, or an OK press with a moving pointer is taken for a window drag and lost.
+- Proven in the sandbox with mpv 0.41.0 (`tests/iptv.sh`), not with the air mouse on the box: on 2026-12-18 the box still ran r23.
 
 ## Sources
 

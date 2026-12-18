@@ -1,7 +1,7 @@
 -- foyer-os: smooth 4K video on a small APU without running it at full clock.
 --
--- Runs inside a libmpv player (jellyfin-desktop loads it from
--- $FOYER_MPV_SCRIPTS). Two parts:
+-- Runs inside mpv: jellyfin-desktop's player loads it from $FOYER_MPV_SCRIPTS
+-- and `foyer-app iptv` gives it to the Live TV mpv. Two parts:
 --
 -- 1. Cheaper scaling (always). mpv's defaults (lanczos + sigmoid upscaling +
 --    linear/correct downscaling) cost more than the GPU has at 700 MHz when
@@ -16,14 +16,14 @@
 --    vblank), so the SMU never ramps up, and mpv drops ~12 of 24 frames per
 --    second. In that mode this script pins profile_standard (700 MHz
 --    shader / 933 MHz memory) while a video plays and goes back to "auto"
---    when idle / on shutdown (foyer-app resets it too, in case the player
---    is killed). It goes by what the driver's file says, not by what it
---    wrote itself: only "auto" is pinned and only "profile_standard" is
---    released. Any other level (high, manual, ...) was set by someone else
---    and is never written over: a forced high -> auto switch hard-reset
---    the box. By default the session pins the clock itself, for every app
---    (session.sh, $FOYER_GPU_PERF=session), and with GPU_PERF=no nothing
---    pins it: in both cases this part does nothing.
+--    when idle / on shutdown (after jellyfin-desktop foyer-app resets it
+--    too, in case the player is killed). It goes by what the driver's file
+--    says, not by what it wrote itself: only "auto" is pinned and only
+--    "profile_standard" is released. Any other level (high, manual, ...)
+--    was set by someone else and is never written over: a forced high ->
+--    auto switch hard-reset the box. By default the session pins the clock
+--    itself, for every app (session.sh, $FOYER_GPU_PERF=session), and with
+--    GPU_PERF=no nothing pins it: in both cases this part does nothing.
 --
 -- No-op for the clock on GPUs without the sysfs file (Intel).
 
