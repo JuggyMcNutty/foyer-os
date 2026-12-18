@@ -70,12 +70,14 @@ ssh "$HOST" "rm -rf $STAGE && mkdir -p $STAGE"
 if [ $SRC = local ]; then
     ls "$APKS"/foyer-*.apk >/dev/null 2>&1 || { echo "no APKs in $APKS (run scripts/build-apks.sh)" >&2; exit 1; }
     echo "==> copying APKs from $APKS"
-    scp -q "$APKS"/*.apk "$HOST:$STAGE/"
+    # newest-apk.sh goes along: out/apks may hold earlier builds of a package
+    # too, and the target installs the newest of each.
+    scp -q "$APKS"/*.apk "$HERE/newest-apk.sh" "$HOST:$STAGE/"
 fi
 
 # Variables for the remote side (ssh flattens argv, so ship them as a file)
 {
-    for v in STAGE PKGS SRC TAG ALPINE_BRANCH ALPINE_MIRROR SWAP_MB ASSET_BUDGET_MB PROFILE_NAME; do
+    for v in STAGE PKGS FOYER_PKGS SRC TAG ALPINE_BRANCH ALPINE_MIRROR SWAP_MB ASSET_BUDGET_MB PROFILE_NAME; do
         eval "val=\$$v"
         printf "%s='%s'\n" "$v" "$val"
     done
@@ -100,9 +102,11 @@ if [ "$SRC" = release ]; then
     apk add -q --allow-untrusted "$STAGE/foyer-update.apk"
     foyer-update "$TAG"
 else
-    apk add -q --allow-untrusted --upgrade "$STAGE"/foyer-sdl3_image-[0-9]*.apk "$STAGE"/foyer-[0-9]*.apk \
-        "$STAGE"/foyer-session-*.apk "$STAGE"/foyer-update-*.apk \
-        $(ls "$STAGE"/foyer-red-*.apk "$STAGE"/foyer-jellyfin-desktop-*.apk 2>/dev/null)
+    # one file per package, its newest build
+    # shellcheck disable=SC2086
+    FILES=$(sh "$STAGE/newest-apk.sh" "$STAGE" $FOYER_PKGS)
+    # shellcheck disable=SC2086
+    apk add -q --allow-untrusted --upgrade $FILES
 fi
 # Remove pre-packaging leftovers (old /usr/local installs shadow packaged ones)
 rm -f /usr/local/bin/foyer-ctl /usr/local/bin/foyer-app /usr/local/bin/htpc-*

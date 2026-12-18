@@ -43,7 +43,7 @@ export ALPINE_ROOT="${ALPINE_ROOT:-$REPO/.cache/alpine-imgtools}"
 exec "$HERE/alpine-env.sh" env \
     PROFILE_NAME="$PROFILE_NAME" PKGS="$PKGS" ARCH="$ARCH" BOOT="$BOOT" DISK="$DISK" IMG_SIZE="$IMG_SIZE" \
     HOSTNAME_="$HOSTNAME" SWAP_MB="$SWAP_MB" VERSION="$VERSION" ASSET_BUDGET_MB="$ASSET_BUDGET_MB" \
-    VA_DRIVER="$VA_DRIVER" \
+    VA_DRIVER="$VA_DRIVER" FOYER_PKGS="$FOYER_PKGS" \
     ALPINE_BRANCH="$ALPINE_BRANCH" ALPINE_MIRROR="$ALPINE_MIRROR" KERNEL_FLAVOR="$(case $KERNEL in kernel-virt) echo virt;; *) echo lts;; esac)" \
     OUTREL="${OUTDIR#"$REPO"/}" \
     /bin/sh -eu -s <<'INNER'
@@ -74,10 +74,12 @@ apk_root() {
 apk_root add --initdb --arch "$ARCH" $PKGS
 APKS=/work/out/apks/$ARCH
 # local .apk files: allowed into world (they'd normally need a cache); later
-# updates come from foyer-update (GitHub releases)
-apk_root add --allow-untrusted --force-non-repository \
-    "$APKS"/foyer-sdl3_image-[0-9]*.apk "$APKS"/foyer-[0-9]*.apk "$APKS"/foyer-session-*.apk "$APKS"/foyer-update-*.apk \
-    $(ls "$APKS"/foyer-red-*.apk "$APKS"/foyer-jellyfin-desktop-*.apk 2>/dev/null)
+# updates come from foyer-update (GitHub releases). One file per package, its
+# newest build: out/apks may hold earlier builds too.
+# shellcheck disable=SC2086
+FILES=$(sh /work/scripts/newest-apk.sh "$APKS" $FOYER_PKGS)
+# shellcheck disable=SC2086
+apk_root add --allow-untrusted --force-non-repository $FILES
 for p in alpine-base linux-$KERNEL_FLAVOR foyer foyer-session; do
     apk --root "$ROOTFS" info -e "$p" >/dev/null || { echo "rootfs: $p failed to install" >&2; exit 1; }
 done
