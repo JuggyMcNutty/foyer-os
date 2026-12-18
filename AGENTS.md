@@ -426,10 +426,13 @@ youtube.com/tv; `foyer-app vacuumtube` runs
     `window.h5vcc.runtime.initialDeepLink` in DevTools, and rule it out as
     a cause of the "couldn't be decoded" dialogs. `tests/vacuumtube.sh`
     pins the current order of the arguments.
-  - VacuumTube runs YouTube's page with `contextIsolation: false` and
-    `sandbox: false` next to a preload that uses fs, http and dgram: the
-    page shares its JavaScript world with Node-capable code, here as root.
-    Upstream's design; to weigh in the trial.
+  - **Security, deferred to later work (user's decision, 2026-12-18).**
+    VacuumTube runs YouTube's page with `contextIsolation: false` and
+    `sandbox: false` (`src/index.js` 356-360; the preload also runs in
+    sub-frames) next to preload code that loads fs and os, and for
+    casting http and dgram: the page shares its JavaScript world with
+    Node-capable code, here as root. Upstream's design. What limits it
+    today and the fix options: `plans/youtube-clients.md`, section (d).
 - First start shows YouTube's sign-in code screen; "More options" has
   "Watch as guest".
 - Driving it: a second instance forwards a deep link to the running one

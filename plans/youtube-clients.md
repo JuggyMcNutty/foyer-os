@@ -109,6 +109,18 @@ MOZ_ENABLE_WAYLAND=0 firefox --kiosk https://www.youtube.com/tv
 10. **DRM.** VacuumTube's own error text says movies are not supported because of encryption.[39]
 11. **Rendering.** `foyer-app` already records that Chromium's Vulkan path corrupts the UI under gamescope on this box; if Electron shows the same, look at `chrome://gpu` first.
 
+## (d) Deferred: YouTube's page next to Node code, as root
+
+Noted on 2026-12-18 and left for later work by the user's decision. The VacuumTube tile stays on trial as it is.
+
+- **What.** VacuumTube 2.1.1 opens YouTube's TV site with `nodeIntegration: false`, `contextIsolation: false`, `sandbox: false` and `nodeIntegrationInSubFrames: true` (`src/index.js` lines 356-360 in the release's `app.asar`, read 2026-12-18). Its preload code loads Node's `fs` and `os`, and its casting (DIAL) part also `http` and `dgram` (`src/preload/`). With context isolation off, YouTube's scripts run in the same JavaScript world as that code, in every frame (the preload runs in sub-frames too). With the sandbox off, the renderer process is not confined either. `foyer-app` starts it as root.
+- **Why it matters.** Electron's checklist asks for context isolation and process sandboxing in every renderer, and says that `nodeIntegration: false` does not keep Node primitives from the page unless `contextIsolation` is used as well.[116] Here only the preload's own care stands between a script in YouTube's page and Node access, in a process that runs as root.
+- **What limits it today.** Casting discovery is off since `foyer-vacuumtube` r1 (on the box since 2026-12-18): the DIAL/SSDP listeners do not start, so nothing on the LAN talks to that code.
+- **Fix options.**
+  1. Run VacuumTube as its own unprivileged user: a `foyer-app` change (a user with access to the GPU, audio and the X display; the config moves to that user's home). Leaves upstream's code alone.
+  2. Patch the app to `contextIsolation: true` and `sandbox: true`, with a `contextBridge` API for what the page side needs: a large change, as its modules patch YouTube's page objects directly.
+  3. Raise it upstream.
+
 ## Not verified
 
 - Anything on the device: I ran no playback, VA-API, HDR, remote or sign-in test. The device facts quoted are from the working tree's `AGENTS.md`.
@@ -225,3 +237,4 @@ MOZ_ENABLE_WAYLAND=0 firefox --kiosk https://www.youtube.com/tv
 [113] https://dl-cdn.alpinelinux.org/alpine/edge/testing/x86_64/APKINDEX.tar.gz
 [114] https://github.com/pelasgus/youtube-tv
 [115] https://pkgs.alpinelinux.org/packages?name=gcompat&branch=v3.24&repo=&arch=x86_64
+[116] https://www.electronjs.org/docs/latest/tutorial/security
