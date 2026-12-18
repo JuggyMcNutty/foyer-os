@@ -235,19 +235,141 @@ Tests: `tests/test_weather.cpp` (JSON reader, parsers, cache, settings).
   - Check: `XDG_RUNTIME_DIR=/run/foyer GAMESCOPE_WAYLAND_DISPLAY=gamescope-0
     gamescopectl` (rates), `grep -m1 mode: $D/state` (current mode), mpv
     log lines `[refresh_switch]` in the jellyfin-desktop log.
-- **GPU clock + scaling during playback (2026-12-06).** amdgpu's auto DPM
-  keeps the Renoir GPU at ~200 MHz during 4K playback (bursty load, the SMU
-  never ramps), and mpv drops ~half the frames (24 Hz and 60 Hz alike;
-  gamescope's HDR composite alone is ~45 % of the GPU). Full clock (`high`,
-  1300/1333 MHz) fixes it at ~27 W package. Cheaper: `profile_standard`
-  (700/933 MHz) + mpv `scale=catmull_rom`, no sigmoid/linear/correct
-  downscaling: 1 drop/60 s at ~18 W (auto ~12 W but unwatchable; lanczos
-  defaults at 700 MHz ~80 drops/20 s). `session/mpv/gpu-perf.lua`
-  (→ `/usr/lib/foyer/mpv/`) does both while a video plays, `auto` when idle;
-  `foyer-app` resets to `auto` after the player exits. `GPU_PERF=yes|high|no`
-  in session.conf. Log lines `[gpu_perf]`. Measured with RAPL
+- **GPU clock + scaling (2026-12-06; session-wide since 2026-12-17).**
+  amdgpu's auto DPM keeps the Renoir GPU at ~200 MHz under a per-vblank
+  load (the SMU never ramps): mpv dropped ~half the frames at 4K (24 Hz and
+  60 Hz alike), and so did everything else (next section). `GPU_PERF` in
+  session.conf: `yes` (default) = `profile_standard` (700/933 MHz) pinned by
+  session.sh for the whole session (`foyer-ctl sys gpu/clock`, applied again
+  after resume); `high` = 1300/1333 MHz for the whole session; `playback` =
+  the pre-r20 behaviour (auto, 700 MHz only while mpv plays: `gpu-perf.lua`,
+  `foyer-app` resets to `auto` after the player); `no` = untouched.
+  `foyer-ctl` only ever raises the level: a setting that lowers it applies
+  at the next boot. `session/mpv/gpu-perf.lua` (→ `/usr/lib/foyer/mpv/`)
+  always sets the cheap scaler (mpv `scale=catmull_rom`, no
+  sigmoid/linear/correct downscaling: 1 drop/60 s at 700 MHz; lanczos
+  defaults ~80 drops/20 s). Idle cost of the pin, launcher on screen: about
+  +2 W package (4.5-6.0 W auto, 6.6-8.7 W pinned). Measured with RAPL
   (`/sys/class/powercap/intel-rapl:0/energy_uj`) + mpv `frame-drop-count`.
-  Untested: the 3832x1600 HDR10/DV HEVC films at 700 MHz (use `high` if they drop).
+  Untested: the 3832x1600 HDR10/DV HEVC films at 700 MHz (use `high` if
+  they drop).
+
+## Frame pacing: GPU clock, HDR composite, SDR apps (2026-12-17)
+
+Symptom: YouTube (Red) "really juddery", and it was not before. Measured on
+the box with `scripts/debug/frame-pacing.py` (page flips from the kernel's
+`drm_vblank_event_delivered` tracepoint, GPU time per process from DRM
+fdinfo) and `scripts/debug/cdp.py` (decoder, dropped frames). 4K TV, HDR
+session; "700 MHz" = `profile_standard`:
+
+| Case | On screen | Dropped | Package |
+|---|---|---|---|
+| Red, 4K24 VP9, auto DPM (the complaint) | 15.0 fps, every frame held 4 refreshes | 38 % | 21 W |
+| same, 700 MHz | 24 fps (3:2) | 0 % | 21 W |
+| same, auto DPM, HDR output off | 24 fps (3:2) | not read | 20 W |
+| Red, 4K60 VP9, 700 MHz, HDR on | 27 fps | 50 % | 40 W |
+| Red, 4K60 VP9, 700 MHz, HDR output off | 54-58 fps | 3-9 % | 40 W |
+| chromium + VA-API, local 4K60 VP9 clip, 700 MHz, HDR on / off | 47 / 57 fps | 22 / 5 % | 21 / 16 W |
+| Foyer focus animation, auto / 700 MHz | 20 fps / 30 fps and up | | |
+
+Two causes, both since HDR went on (12-05):
+
+- **GPU clock** (previous section). At ~200 MHz one 4K frame costs Red
+  ~40 ms and gamescope's composite ~36 ms of GPU time while both run (Red
+  alone: 16 ms), so the pipeline locks to every 4th vblank.
+- **HDR composite.** With `--hdr-enabled` gamescope composites every frame
+  of an SDR client (compute shader: ~10 ms per 4K frame at 700 MHz, ~6 ms
+  at 1300). With HDR output off it scans the client's buffer out directly:
+  no GPU time at all. 60 fps at 4K does not fit next to the composite at
+  700 MHz, in any client.
+
+Fixes (foyer-session r20):
+
+- Session-wide GPU clock (previous section).
+- **SDR apps.** `foyer-app` runs the browser-based apps (Red; chromium for
+  YouTube fallback, Amazon, Twitch) through `run_sdr`: `gamescopectl
+  hdr_enabled 0` before, `1` after (the wrapper stays and ignores SIGTERM,
+  like the jellyfin one). The TV re-syncs for a second or two each way and
+  gets plain 8-bit SDR instead of SDR re-encoded as 8-bit PQ.
+  `SDR_APPS=no` in session.conf keeps HDR on (60 fps video is then ~27 fps).
+  Jellyfin and the launcher stay HDR. Not checked from here (no eyes on the
+  TV): how the TV's SDR picture compares with the 303-nit SDR-in-HDR look,
+  and that the launcher keeps `HDR_SDR_NITS` after the switch back
+  (gamescope's code does not reset it).
+
+Still open: 24/25 fps YouTube at 60 Hz is 3:2 pulldown plus ~5 % of frames
+one refresh late (no refresh switching for browser clients); 4K60 in Red is
+at the CPU limit (below); with `SDR_APPS=no`, or for an HDR app at 60 fps,
+only `GPU_PERF=high` leaves room for the composite.
+
+Client facts measured here:
+
+- **Red cannot hardware-decode on Alpine.** qt6-qtwebengine 6.11.1 is built
+  without VA-API (no `VaapiVideoDecoder` string in the library; Chromium
+  reports `video_decode: disabled_software`). Red's "hardware video
+  decoding" setting only changes flags. Software VP9: 4K24 ~1.6 cores,
+  4K60 ~4.5 cores.
+- **Alpine's chromium 158 can** (`VaapiVideoDecoder` for VP9 under
+  XWayland, ANGLE on GL), started with `--ignore-gpu-blocklist
+  --enable-features=VaapiVideoDecodeLinuxGL,VaapiVideoDecoder,AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL,VaapiIgnoreDriverChecks`
+  (set not minimised). Its window is 32-bit ARGB; its log has
+  `GetVSyncParametersIfAvailable() failed`.
+- Mesa names the iGPU "Radeon Vega 11 Graphics (radeonsi raven)". VP9 and
+  HEVC decode in hardware (seen); AV1 not checked, and not expected on this
+  GPU generation.
+- Red tells Leanback the X screen size (`tv/h5vcc.js`), so on the 4K session
+  YouTube serves up to 2160p VP9. "Evaluation period ended" in Red's log:
+  the free tier only limits downloads (`license_service.h`).
+- chromium kiosk + the Smart-TV UA on `youtube.com/tv`, not signed in:
+  "Sign in to confirm you're not a bot". Guest playback works in Red.
+
+### Hard reset on a forced DPM switch (2026-12-17)
+
+`echo auto > power_dpm_force_performance_level` right after `high`, on the
+idle launcher, reset the box. Next boot: `x86/amd: Previous system reset
+reason [0x08000800]: an uncorrected error caused a data fabric sync flood
+event`. The same switch during playback was fine twice;
+`profile_standard` → `auto` (gpu-perf.lua, 10 times since 12-10) never
+coincided with a reset. Rule: **never force `high` → `auto`**, and do not
+lower the level at runtime without need (the session pin never does).
+`/var/log/messages` has four earlier boots without a shutdown sequence
+(12-06 02:22 and 04:28, 12-14 23:18, 12-15 01:09 UTC), cause unknown: the
+reset reason is only in the next boot's dmesg and `/var/log/dmesg` keeps
+one boot.
+
+### Driving the box from here (`scripts/debug/`, as root on the box)
+
+Copy the scripts to `/tmp` (tmpfs: a reboot wipes it) or stream one:
+`ssh root@BOX 'python3 - 20 label' < scripts/debug/frame-pacing.py`.
+`gamescopectl` needs `XDG_RUNTIME_DIR=/run/foyer
+GAMESCOPE_WAYLAND_DISPLAY=gamescope-0`.
+
+- `frame-pacing.py SECONDS [LABEL]`: flips/s, `dseq` (refresh periods per
+  flip: 60 fps = all 1, 30 fps = all 2, 24 fps = 3/2 alternating), GPU
+  clock and load, GPU ms per process, scanout planes, package power, CPU
+  per process/thread.
+- `gamescopectl screenshot /tmp/x.png`: what is on the TV.
+- `inject-keys.py enter sleep=1 right ...`: a temporary uinput keyboard;
+  keys go to whatever is in front. In Foyer, `home home` = Home tab, first
+  tile (a first key may only wake the screensaver), then `right` = YouTube;
+  `esc` moves focus to the tab bar. Confirm with `Launched '...'` in
+  `foyer.log`.
+- `cdp.py info|media|frames N|gpuinfo|eval JS|nav URL`: DevTools for the
+  QtWebEngine apps (Red, jellyfin-desktop) after
+  `echo 'export QTWEBENGINE_REMOTE_DEBUGGING=127.0.0.1:9222' > /etc/foyer/env.d/90-debug`
+  and a relaunch from Foyer (delete the file afterwards); chromium/Electron
+  take `--remote-debugging-port=N` (`CDP_PORT=N cdp.py ...`).
+- `xwins.py`: the session's X windows (size, depth, mapped, class).
+- Open a video in the running Red: `red --tv URL` with the environment of
+  the running `red` (`/proc/PID/environ`). YouTube may show its account
+  chooser first. "Watch as guest" keeps test clips out of the watch
+  history, but Red then starts as guest until a profile is picked again.
+- Close an app the way Foyer does: `kill -TERM -PGID`, PGID = the pid in
+  `Launched '...' (pid N` (busybox `kill` takes no `--`).
+- `wpctl set-mute @DEFAULT_SINK@ 1` for quiet tests: it survives a reboot,
+  set it back.
+- `scripts/build-apks.sh` fails at signing (`mktemp`) when `TMPDIR` points
+  outside the sandbox: `env -u TMPDIR scripts/build-apks.sh PKG`.
 
 ## Air mouse (XING WEI 2.4G, USB 4842:0001)
 

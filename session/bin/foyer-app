@@ -48,6 +48,74 @@ ui_scale() {
 
 die() { echo "foyer-app: $*" >&2; exit 127; }
 
+# Run an app to its end and tell Foyer how it ended. Does not return.
+#   run_app CLEANUP CMD...    CLEANUP: a function to call after the app, or ""
+# Foyer closes an app with SIGTERM to the process group and shows an error
+# toast for every exit status except 0, 143 and 137. Some apps die badly on
+# SIGTERM (electron: 133, mpv: 4), so the wrapper stays for every app: it
+# only notes a close request (the app gets the signal itself) and reports
+# 143 for it, whatever the app returned. Without a request the app's own
+# status is passed on. Before it starts the app the wrapper checks for a
+# request: one noted by then does not start the app. One that arrives in
+# the instant between that check and the start is still reported as 143,
+# but the app starts and stays until it ends or is closed again (a shell
+# wrapper cannot close this gap). The cleanup runs with the signals
+# ignored, which its commands inherit: a second request cannot cut it short.
+closing=
+run_app() {
+    cleanup=$1; shift
+    trap 'closing=1' TERM INT HUP
+    rc=143
+    if [ -z "$closing" ]; then
+        "$@"
+        rc=$?
+    fi
+    trap '' TERM INT HUP
+    [ -z "$cleanup" ] || "$cleanup"
+    [ -z "$closing" ] || rc=143
+    exit "$rc"
+}
+
+# Run an SDR-only app (anything browser-based: X11 clients have no HDR
+# path). On an HDR session gamescope has to composite every frame to convert
+# it to the HDR output: ~10 ms per 4K frame at 700 MHz on the Renoir APU, on
+# top of the app's own rendering, so 60 fps video reached the TV at ~27 fps
+# (measured 2026-12-17, scripts/debug/frame-pacing.py). With HDR output off
+# gamescope scans the app's buffer out directly (no GPU time at all) and the
+# TV gets plain 8-bit SDR instead of SDR re-encoded as 8-bit PQ. So the
+# output is switched to SDR while the app runs and back when it exits; the
+# TV re-syncs for a second or two each way. SDR_APPS=no in session.conf
+# keeps HDR on. Does not return.
+run_sdr() {
+    if [ "${FOYER_HDR:-}" != 1 ] || [ "${FOYER_SDR_APPS:-yes}" = no ] || ! have gamescopectl; then
+        run_app "" "$@"
+    fi
+    # A close request during the switch (it also ends gamescopectl) is noted
+    # as in run_app: its check then does not start the app, and HDR is
+    # switched back on. A request in the instant between that check and the
+    # start of the app has the effect described there: the app starts.
+    trap 'closing=1' TERM INT HUP
+    gamescopectl hdr_enabled 0 >/dev/null 2>&1
+    run_app hdr_on "$@"
+}
+# shellcheck disable=SC2329  # called by name, as run_app's CLEANUP
+hdr_on() { gamescopectl hdr_enabled 1 >/dev/null 2>&1; }
+
+# After jellyfin-desktop. Safety net: if the player is killed before its mpv
+# scripts can reset, the TV would stay at 24 Hz (Foyer capped to 24 fps) and,
+# in playback mode, the GPU clock pinned. The pin is profile_standard: only
+# that goes back to auto. Any other level is not ours and stays (a forced
+# high -> auto switch hard-reset the 705 G5).
+# shellcheck disable=SC2329  # called by name, as run_app's CLEANUP
+jellyfin_reset() {
+    [ "${FOYER_REFRESH_SWITCH:-yes}" = yes ] && gamescopectl debug_set_fps_limit 0 >/dev/null 2>&1
+    if [ "${FOYER_GPU_PERF:-session}" = playback ]; then
+        for _f in /sys/class/drm/card*/device/power_dpm_force_performance_level; do
+            [ -w "$_f" ] && [ "$(cat "$_f" 2>/dev/null)" = profile_standard ] && echo auto > "$_f" 2>/dev/null
+        done
+    fi
+}
+
 # App id: from a legacy symlink name (htpc-jellyfin -> jellyfin), else first arg
 SELF=$(basename "$0")
 case "$SELF" in
@@ -70,61 +138,43 @@ jellyfin)
         # Match the TV's refresh rate to the video (24p at 24 Hz) via
         # gamescope; loaded by our jellyfin-desktop patch. Skipped when
         # REFRESH_SWITCH=no (session.sh).
-        # GPU clock + scaling: amdgpu's auto DPM leaves the Renoir APU at low
-        # clocks during 4K playback (10-20 fps instead of 24); gpu-perf.lua
-        # pins profile_standard (700 MHz) while a video plays and uses a
-        # cheaper scaler. GPU_PERF=yes|high|no in session.conf.
+        # gpu-perf.lua, always loaded: a cheaper mpv scaler for the Renoir
+        # APU. Only with GPU_PERF=playback in session.conf it also pins the
+        # GPU clock while a video plays (by default the session pins it for
+        # every app; with GPU_PERF=no nothing does).
         MPV_D=/usr/lib/foyer/mpv
-        WRAP=
         if [ "${FOYER_REFRESH_SWITCH:-yes}" = yes ] && [ -r $MPV_D/refresh-switch.lua ]; then
             export FOYER_MPV_SCRIPTS="${FOYER_MPV_SCRIPTS:+$FOYER_MPV_SCRIPTS:}$MPV_D/refresh-switch.lua"
-            WRAP=1
         fi
-        if [ "${FOYER_GPU_PERF:-yes}" != no ] && [ -r $MPV_D/gpu-perf.lua ]; then
+        if [ -r $MPV_D/gpu-perf.lua ]; then
             export FOYER_MPV_SCRIPTS="${FOYER_MPV_SCRIPTS:+$FOYER_MPV_SCRIPTS:}$MPV_D/gpu-perf.lua"
-            WRAP=1
         fi
-        if [ -n "$WRAP" ]; then
-            # Safety net: if the player is killed before the mpv scripts can
-            # reset, the TV would stay at 24 Hz (Foyer capped to 24 fps) and
-            # the GPU at full clock. Foyer closes apps with SIGTERM to the
-            # process group; ignore it here (the child still gets it) and
-            # reset after.
-            trap : TERM INT HUP
-            jellyfin-desktop --tv --fullscreen --scale-factor "${JELLYFIN_SCALE:-$(ui_scale)}" "$@"
-            rc=$?
-            [ "${FOYER_REFRESH_SWITCH:-yes}" = yes ] && gamescopectl debug_set_fps_limit 0 >/dev/null 2>&1
-            for _f in /sys/class/drm/card*/device/power_dpm_force_performance_level; do
-                [ -w "$_f" ] && echo auto > "$_f" 2>/dev/null
-            done
-            exit $rc
-        fi
-        exec jellyfin-desktop --tv --fullscreen --scale-factor "${JELLYFIN_SCALE:-$(ui_scale)}" "$@"
+        run_app jellyfin_reset jellyfin-desktop --tv --fullscreen --scale-factor "${JELLYFIN_SCALE:-$(ui_scale)}" "$@"
     fi
     URL=$(read_url jellyfin)
     [ -n "$URL" ] || die "no jellyfin-desktop and no $HTPC_CONF/jellyfin.url"
     have chromium || die "command not found: chromium"
-    exec chromium $CHROMIUM_ARGS "$URL"
+    run_sdr chromium $CHROMIUM_ARGS "$URL"
     ;;
 youtube|red)
     # Red is our YouTube client (TV mode); fall back to youtube.com/tv in chromium.
     if have red; then
-        exec red --tv "$@"
+        run_sdr red --tv "$@"
     fi
     have chromium || die "command not found: red (and no chromium fallback)"
-    exec chromium $CHROMIUM_ARGS --user-agent="$(cat "$HTPC_CONF/smarttv-ua" 2>/dev/null || echo "$SMARTTV_UA")" "https://www.youtube.com/tv"
+    run_sdr chromium $CHROMIUM_ARGS --user-agent="$(cat "$HTPC_CONF/smarttv-ua" 2>/dev/null || echo "$SMARTTV_UA")" "https://www.youtube.com/tv"
     ;;
 amazon|twitch)
     URL=$(read_url "$APP")
     [ -n "$URL" ] || die "missing $HTPC_CONF/$APP.url"
     have chromium || die "command not found: chromium"
-    exec chromium $CHROMIUM_ARGS "$URL"
+    run_sdr chromium $CHROMIUM_ARGS "$URL"
     ;;
 iptv)
     have mpv || die "command not found: mpv"
     SRC=$(read_url iptv)
     [ -n "$SRC" ] || SRC="$HTPC_CONF/iptv.m3u"
-    exec mpv --fs --loop-playlist --really-quiet --osd-level=1 "$SRC"
+    run_app "" mpv --fs --loop-playlist --really-quiet --osd-level=1 "$SRC"
     ;;
 *)
     echo "usage: foyer-app {jellyfin|youtube|amazon|twitch|iptv}" >&2

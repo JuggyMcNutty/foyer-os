@@ -83,10 +83,24 @@ export FOYER_RENDER_WIDTH="$RW" FOYER_RENDER_HEIGHT="$RH"
 # REFRESH_SWITCH=no in session.conf disables it.
 [ "${REFRESH_SWITCH:-yes}" = no ] && FOYER_REFRESH_SWITCH=no || FOYER_REFRESH_SWITCH=yes
 export FOYER_REFRESH_SWITCH
-# GPU clock during video playback (mpv gpu-perf.lua, see foyer-app):
-# GPU_PERF=yes (profile_standard, 700 MHz), high (full clock) or no (auto).
-case "${GPU_PERF:-yes}" in no|high) FOYER_GPU_PERF=$GPU_PERF ;; *) FOYER_GPU_PERF=yes ;; esac
+# GPU clock. amdgpu's automatic DPM leaves the Renoir APU at ~200 MHz under
+# the per-vblank load of a 4K session: with HDR on (gamescope composites
+# every frame) the launcher animates at 20 fps and video apps reach the TV
+# at 15 fps. GPU_PERF in session.conf:
+#   yes (default)  profile_standard (700 MHz) for the whole session
+#   high           full clock (1300 MHz) for the whole session
+#   playback       auto, 700 MHz only while an mpv video plays (gpu-perf.lua)
+#   no             leave the driver alone
+# Set once here by foyer-ctl and never lowered while the box runs (a forced
+# high -> auto switch on an idle screen hard-reset the 705 G5).
+foyer-ctl sys gpu/clock >/dev/null 2>&1
+case "${GPU_PERF:-yes}" in no|playback) FOYER_GPU_PERF=$GPU_PERF ;; *) FOYER_GPU_PERF=session ;; esac
 export FOYER_GPU_PERF
+# SDR-only apps (browser-based: YouTube, Amazon, Twitch) on an HDR session:
+# foyer-app turns gamescope's HDR output off while they run. SDR_APPS=no
+# keeps HDR on for them.
+[ "${SDR_APPS:-yes}" = no ] && FOYER_SDR_APPS=no || FOYER_SDR_APPS=yes
+export FOYER_SDR_APPS
 
 # Audio: PipeWire + pulse compat + WirePlumber. The previous session's
 # daemons survive a gamescope crash/respawn (a half-dead set, e.g. no

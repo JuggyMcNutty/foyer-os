@@ -131,6 +131,25 @@ adapter is DP 1.2, so the link is 8-bit without BT.2020 signalling (see
 |---|---|---|
 | `/dev/nvme0n1` | Micron 256 GB NVMe (`1c5c:1327`) | p1: 256 MB FAT `/boot` (FOYER-ESP) · p2: 238.2 GB ext4 `/` |
 
+## GPU clock and stability (measured 2026-12-17)
+
+- Mesa identifies the iGPU as "AMD Radeon Vega 11 Graphics (radeonsi raven)"
+  (PCI `1002:15d8`); "Renoir" in these docs is the name the box goes by.
+  Hardware decode seen working: HEVC (mpv), VP9 (chromium). AV1: not
+  checked, not expected on this generation.
+- DPM levels (`pp_dpm_sclk`): 200 / 700 / 1300 MHz. On `auto` the clock
+  stays at 200-330 MHz while the GPU is 70 % busy with a 4K session, so
+  frames are dropped; foyer-os pins `profile_standard` (700 MHz) for the
+  session (`GPU_PERF` in session.conf, see `AGENTS.md`).
+- Package power (RAPL), launcher idle: 4.5-6.0 W on `auto`, 6.6-8.7 W at
+  700 MHz. 4K24 VP9 in software: ~21 W. 4K60 VP9 in software: ~40 W;
+  with VA-API (chromium): 16-21 W.
+- **A forced `high` → `auto` DPM switch on the idle launcher hard-reset the
+  box** (`Previous system reset reason [0x08000800]: an uncorrected error
+  caused a data fabric sync flood event`). Do not force that switch.
+  `/var/log/messages` also shows four earlier boots with no shutdown
+  sequence before them (12-06 ×2, 12-14, 12-15); their cause is not known.
+
 ## Constraints to design around
 
 1. **DP-only box** — the TV is reached via a DP→HDMI adapter on DP-4; use the

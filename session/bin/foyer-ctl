@@ -13,6 +13,7 @@
 #   bt      status devices scan pair MAC power on|off
 #   net     status
 #   sys     info stats [--top N] procs [N] kill PID timezone/cycle ntp/sync upgrade
+#           gpu/clock
 #   power   shutdown reboot suspend
 #
 # display modes parses the connected display's EDID (base block + CTA-861):
@@ -1106,10 +1107,53 @@ sys:upgrade)
     be_upgrade 2>&1
     echo "OK"
     ;;
+sys:gpu/clock)
+    # Apply the session's GPU clock policy to amdgpu's forced DPM level. The
+    # setting is GPU_PERF in session.conf, read the way session.sh reads it
+    # (the file is sourced as shell, so quotes and a trailing comment are
+    # fine); unset or any other value counts as "yes":
+    #   no, playback   write nothing
+    #   yes            profile_standard, only where the level is "auto"
+    #   high           high, only where it is "auto" or "profile_standard"
+    # So the level is only ever raised: a forced high -> auto switch
+    # hard-reset the 705 G5. A level that is already higher, or not one of
+    # these (manual, low, ...), is left alone, and a setting that would
+    # lower the clock takes effect at the next boot. Prints level=<what the
+    # first card's file says afterwards>, or level=n/a on GPUs without the
+    # sysfs file (Intel); the exit status is 0 either way.
+    # shellcheck disable=SC1090
+    P=$(unset GPU_PERF; [ -r "$SESSION_CONF" ] && . "$SESSION_CONF" >/dev/null 2>&1; echo "${GPU_PERF:-}")
+    case "$P" in
+        no|playback) L="" ;;
+        high) L=high ;;
+        *) L=profile_standard ;;
+    esac
+    R=""
+    for f in /sys/class/drm/card*/device/power_dpm_force_performance_level; do
+        [ -e "$f" ] || continue
+        if [ -w "$f" ]; then
+            case "$L:$(cat "$f" 2>/dev/null)" in
+                profile_standard:auto|high:auto|high:profile_standard) echo "$L" > "$f" 2>/dev/null ;;
+            esac
+        fi
+        [ -n "$R" ] || R=$(cat "$f" 2>/dev/null)
+    done
+    echo "level=${R:-n/a}"
+    ;;
 # ---- power -------------------------------------------------------------
 power:shutdown) be_poweroff ;;
 power:reboot)   be_reboot ;;
-power:suspend)  be_suspend ;;
+power:suspend)
+    be_suspend
+    RC=$?
+    # Pin the GPU clock again: the driver may have dropped it over the sleep.
+    # This only has an effect where be_suspend returns after the resume:
+    # backend_openrc.sh (`echo mem > /sys/power/state` blocks until then).
+    # In backend_systemd.sh `systemctl suspend` returns before the machine
+    # sleeps, so there the call comes too early. Untested on the device.
+    "$0" sys gpu/clock >/dev/null 2>&1
+    exit $RC
+    ;;
 *)
     echo "usage: foyer-ctl <group> <cmd> [args]" >&2
     exit 1

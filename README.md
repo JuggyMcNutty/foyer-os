@@ -22,7 +22,8 @@ big-picture launcher**, built for a specific device from a **profile**.
 | `session/` | `session.sh` (tty1 → PipeWire + gamescope + Foyer), `foyer-ctl` (system control backend), `foyer-app` (app wrappers), `foyer-update`, default URLs |
 | `aports/` | APKBUILDs: `foyer`, `foyer-session`, `foyer-update`, `foyer-sdl3_image`, `foyer-red`, `foyer-jellyfin-desktop` |
 | `profiles/` | Device profiles (`elitedesk-705-g5`, `geobook-240`, `ideapad-120s`, `generic-x86_64`, `qemu`) + `base/<distro>.pkgs` logical→package maps |
-| `scripts/` | `alpine-env.sh`, `build-apks.sh`, `make-image.sh`, `provision.sh`, `boot-test.sh` (+ Debian equivalents) |
+| `scripts/` | `alpine-env.sh`, `build-apks.sh`, `make-image.sh`, `provision.sh`, `boot-test.sh` (+ Debian equivalents), `test.sh` |
+| `tests/` | Regression tests for the session scripts; `scripts/test.sh` runs them in the Alpine sandbox (busybox ash, mpv and LuaJIT as on the device) |
 | `.github/workflows/release.yml` | CI: APKs → images per profile → QEMU boot test → release on `v*` tags |
 
 ## Quick start
@@ -77,9 +78,24 @@ so the card paints instantly and survives offline boots.
 **HDR:** the session auto-enables `gamescope --hdr-enabled` when the connected
 display's EDID advertises HDR (`HDR=auto` in `session.conf`; `yes`/`no` to
 override). Steam-style live SDR-on-HDR sliders (brightness, colour vibrancy)
-in Settings → Display, persisted as `HDR_SDR_NITS` / `HDR_SDR_GAMUT`. Known issue on the EliteDesk: HDR to the TV is washed
-out and banded because the DP→HDMI adapter is only DP 1.2 (8-bit link, no
-BT.2020 signalling) — hardware, see `AGENTS.md`.
+in Settings → Display, persisted as `HDR_SDR_NITS` / `HDR_SDR_GAMUT`.
+Browser-based apps (YouTube, Amazon, Twitch) are SDR-only: while one runs the
+output switches to SDR, so gamescope scans the app out directly instead of
+compositing every frame into HDR (`SDR_APPS=no` keeps HDR on; the TV re-syncs
+for a moment at app start and exit). On the EliteDesk, HDR needs a real
+DP 1.4 → HDMI adapter (see `AGENTS.md`).
+
+**GPU clock (AMD):** amdgpu's automatic clocking stays near 200 MHz under a
+4K session and frames get dropped (launcher 20 fps, video 15 fps). The
+session pins it instead: `GPU_PERF=yes` (default, 700 MHz), `high`,
+`playback` (only while mpv plays) or `no` in `session.conf`. While the box
+runs, the session only raises the level, and in playback mode the only
+lowering move is `profile_standard` back to `auto` (the EliteDesk hard-reset
+once, right after a forced `high` → `auto` switch): a setting that lowers the
+clock applies at the next boot.
+Measuring tools:
+`scripts/debug/` (frame pacing from DRM tracepoints, DevTools client, key
+injection), described in `AGENTS.md`.
 
 ## On the device
 
