@@ -39,14 +39,32 @@ scripts/build-apks.sh [PKG...]              # -> out/apks/x86_64/*.apk
 scripts/make-image.sh PROFILE --ssh-key ~/.ssh/id_ed25519.pub
                                             # -> out/foyer-os-<profile>-<ver>.img(.zst)
 scripts/provision.sh PROFILE root@BOX       # turn a stock Alpine/Debian box into foyer-os
+scripts/test.sh                             # tests/*.sh in the Alpine sandbox (busybox ash, mpv, LuaJIT)
 ```
 
 - A new board = copy `profiles/generic-x86_64.sh`, set the fields, build an
   image, flash it. `GPU=gpu-amd` for AMD, `gpu-intel` for Intel.
 - `foyer-session` APKBUILD ships `session.sh` + `foyer-ctl` + defaults. Bump
   `pkgrel` when you change it; rebuild with `scripts/build-apks.sh foyer-session`.
+- Run `scripts/test.sh` before building `foyer-session`: the tests drive
+  copies of `foyer-app`, `foyer-ctl` and the mpv scripts with stand-in
+  programs and a fake sysfs tree, in the box's userland. A test that prints
+  a `skip` line counts as failed.
 - Release on a `v*` tag: CI builds APKs + images per profile, QEMU boot test,
   GitHub release assets. `foyer-update` pulls from releases.
+- `out/apks` keeps every build made on a machine (25 of foyer-session by
+  2026-12-18). `make-image.sh` and `provision.sh` install one file per
+  package, the newest by apk's own order of versions:
+  `scripts/newest-apk.sh`, run where apk is (in the image sandbox; on the
+  target, where provision.sh copies it with the packages). Before that
+  they handed apk file patterns, and apk installs the file named last: of
+  r0 to r24 a local image got r9, and its boot test passed all the same.
+  CI builds from a fresh checkout, one build per package, and was not
+  affected. A version sort of the file names is no substitute: it puts
+  `2.1.0_pre2-r3` after `2.1.0-r0`. To see what a local image holds:
+  `debugfs -R "cat /lib/apk/db/installed" "IMG?offset=$((START * 512))"`
+  with START = the start sector of partition 2 (`sfdisk -d IMG`).
+  `tests/newest-apks.sh`.
 
 ## Session / display / HDR
 
@@ -224,9 +242,10 @@ Tests: `tests/test_weather.cpp` (JSON reader, parsers, cache, settings).
     config-dir scripts, and the `scripts` option can't be changed after
     init).
   - `foyer-app jellyfin` exports `FOYER_MPV_SCRIPTS` and stays as a wrapper
-    (ignores SIGTERM) so it can run `debug_set_fps_limit 0` after
-    jellyfin-desktop exits, even after a SIGKILL. Without that, the TV would
-    stay at 24 Hz and Foyer capped at 24 fps.
+    (`run_app`, see "App wrapper" below) so it can run
+    `debug_set_fps_limit 0` after jellyfin-desktop exits, even after a
+    SIGKILL of the player. Without that, the TV would stay at 24 Hz and
+    Foyer capped at 24 fps.
   - `REFRESH_SWITCH=no` in session.conf turns it off (session.sh →
     `FOYER_REFRESH_SWITCH`).
   - Each switch is a modeset: the TV blanks for ~1–2 s when playback
@@ -240,12 +259,17 @@ Tests: `tests/test_weather.cpp` (JSON reader, parsers, cache, settings).
   load (the SMU never ramps): mpv dropped ~half the frames at 4K (24 Hz and
   60 Hz alike), and so did everything else (next section). `GPU_PERF` in
   session.conf: `yes` (default) = `profile_standard` (700/933 MHz) pinned by
-  session.sh for the whole session (`foyer-ctl sys gpu/clock`, applied again
-  after resume); `high` = 1300/1333 MHz for the whole session; `playback` =
-  the pre-r20 behaviour (auto, 700 MHz only while mpv plays: `gpu-perf.lua`,
-  `foyer-app` resets to `auto` after the player); `no` = untouched.
-  `foyer-ctl` only ever raises the level: a setting that lowers it applies
-  at the next boot. `session/mpv/gpu-perf.lua` (→ `/usr/lib/foyer/mpv/`)
+  session.sh for the whole session (`foyer-ctl sys gpu/clock`; `foyer-ctl
+  power suspend` calls it again after the resume: OpenRC backend only,
+  untested on the box); `high` = 1300/1333 MHz for the whole session;
+  `playback` = the pre-r20 behaviour (auto, 700 MHz only while mpv plays:
+  `gpu-perf.lua`; after jellyfin-desktop `foyer-app` releases the pin
+  too); `no` = untouched. Every writer goes by what the driver's file says
+  and makes only these moves: `auto` → `profile_standard`, `auto` or
+  `profile_standard` → `high`, and in playback mode `profile_standard` →
+  `auto`. Any other level is left alone, so a setting that lowers the
+  clock applies at the next boot. `tests/gpu-clock.sh` holds the three
+  writers to that. `session/mpv/gpu-perf.lua` (→ `/usr/lib/foyer/mpv/`)
   always sets the cheap scaler (mpv `scale=catmull_rom`, no
   sigmoid/linear/correct downscaling: 1 drop/60 s at 700 MHz; lanczos
   defaults ~80 drops/20 s). Idle cost of the pin, launcher on screen: about
@@ -288,14 +312,25 @@ Fixes (foyer-session r20):
 - Session-wide GPU clock (previous section).
 - **SDR apps.** `foyer-app` runs the browser-based apps (Red; chromium for
   YouTube fallback, Amazon, Twitch) through `run_sdr`: `gamescopectl
-  hdr_enabled 0` before, `1` after (the wrapper stays and ignores SIGTERM,
-  like the jellyfin one). The TV re-syncs for a second or two each way and
+  hdr_enabled 0` before, `1` after (the wrapper stays for that: next
+  item). The TV re-syncs for a second or two each way and
   gets plain 8-bit SDR instead of SDR re-encoded as 8-bit PQ.
   `SDR_APPS=no` in session.conf keeps HDR on (60 fps video is then ~27 fps).
   Jellyfin and the launcher stay HDR. Not checked from here (no eyes on the
   TV): how the TV's SDR picture compares with the 303-nit SDR-in-HDR look,
   and that the launcher keeps `HDR_SDR_NITS` after the switch back
   (gamescope's code does not reset it).
+- **App wrapper.** Every app runs under `run_app` in `foyer-app` (no
+  `exec`). Foyer's SIGTERM to the process group reaches the app itself; the
+  wrapper only notes it, runs its cleanup (HDR back on; after Jellyfin the
+  refresh-rate limit and, in playback mode, the clock pin) with the signals
+  ignored, so a second close cannot cut it short, and exits 143 whatever
+  the app returned (electron dies with 133, mpv with 4, and Foyer toasts
+  every status but 0, 143 and 137). Without a close request the app's own
+  status passes through. One gap is left: a close that arrives in the
+  instant between the wrapper's check and the start of the app is reported
+  as 143, but the app still starts. Proven off the box only:
+  `tests/app-close.sh`.
 
 Still open: 24/25 fps YouTube at 60 Hz is 3:2 pulldown plus ~5 % of frames
 one refresh late (no refresh switching for browser clients); 4K60 in Red is
@@ -323,6 +358,93 @@ Client facts measured here:
 - chromium kiosk + the Smart-TV UA on `youtube.com/tv`, not signed in:
   "Sign in to confirm you're not a bot". Guest playback works in Red.
 
+### YouTube client: hardware decode is required (2026-12-17)
+
+User requirement: software video decoding is not acceptable for the YouTube
+client. Red cannot meet it on Alpine (first bullet above): Qt 6.11.1 has a
+`webengine-vaapi` feature, but it needs libva, GBM and Qt's Vulkan support
+at build time and the bundled libvpx, and Alpine's qt6-qtwebengine recipe
+lists `libvpx-dev` and no `libva-dev`. Giving Red VA-API means our own
+qt6-qtwebengine build (Chromium-sized); not attempted.
+
+**VacuumTube is on trial next to Red** (tile `vacuumtube`, YouTube logo;
+Red keeps the `youtube` tile, RED logo). It is an Electron wrapper around
+youtube.com/tv; `foyer-app vacuumtube` runs
+`electron --no-sandbox /usr/lib/vacuumtube/app.asar --fullscreen` through
+`run_sdr`.
+
+- Packages: `aports/foyer-vacuumtube` (upstream's plain-JS `app.asar`
+  2.1.1, a default config, the tile; not in build-apks.sh's default set)
+  and `electron`, which Alpine 3.24 does not ship. It comes from the Alpine
+  electron maintainer's own repo: `electron@aya` 42.11.18-r0 (Chromium 148;
+  106 MB download, 263 MB installed). On the box: the line
+  `@aya https://ayakael.net/api/packages/forge/alpine/v3.24/backports` in
+  `/etc/apk/repositories`, and the key from
+  `https://ayakael.net/api/packages/forge/alpine/key` (`curl -JO` in
+  `/etc/apk/keys`: the file must keep its name, `forge@b2ff...2aad.rsa.pub`).
+  Third party, and built for 3.24 only as long as its maintainer keeps that
+  branch. Not in provision.sh / make-image.sh yet.
+- Config: `/root/.config/VacuumTube/config.json`, seeded on first start
+  from `/usr/lib/vacuumtube/config.default.json` (fullscreen, no
+  self-update, SponsorBlock, AV1 hidden so YouTube serves VP9: this GPU has
+  no AV1 decode; since package r1 `device_discoverability` off: no DIAL
+  server, so phones on the LAN do not find the box for casting). The app
+  fills in the keys that are missing with its own defaults and writes the
+  file back, and `foyer-app` never writes a config that exists: a changed
+  default reaches an installed box only through the app's settings or an
+  edit of its config.json (with the app closed).
+- Measured signed out, 4K TV, HDR session (output SDR while it runs),
+  700 MHz. Decoder in every VacuumTube row: `VaapiVideoDecoder`, VP9.
+
+  | Big Buck Bunny 60 fps (`aqz-KE-bpKQ`) | On screen | Dropped | Package |
+  |---|---|---|---|
+  | 720p60 | 60.1 fps, every frame 1 refresh | 0 % | 16 W |
+  | 1440p60 | 58-60 fps | 0.2-3 % | 19 W |
+  | 2160p60 | 54-56 fps | 6-11 % | 22 W |
+  | Red, 2160p60 (software, for comparison) | 54-58 fps | 3-9 % | 40 W |
+
+  At 2160p60 the GPU's decode engine is busy 80 % of the time (14-15 ms per
+  frame): the limit moved from the CPU to the decoder.
+- Open. All of it was seen signed out; nothing is tested signed in (the
+  user signs in with the TV code):
+  - Two of three videos (`3E-T_lx4YBU`, `R6MlUcmOul8`) ended in
+    VacuumTube's dialog "This video couldn't be decoded. Movies aren't
+    supported in VacuumTube due to encryption. If this happens on other
+    videos, try logging in or switching accounts." Big Buck Bunny played
+    before and after.
+  - Quality "auto" stayed at 720p for the 60 fps clip (1440p on a later
+    load) although the player listed 2160p as optimal; 2160p was set
+    through the player API (`setPlaybackQualityRange`).
+  - No 24/30 fps video was measured (both refused, above).
+  - The air mouse inside VacuumTube.
+  - The launch deep link. VacuumTube 2.1.1 takes the last positional
+    argument as the link to open at start (`src/index.js`), and with
+    `electron --no-sandbox APP --fullscreen` its argument list may begin at
+    the app path, so that the path itself is handed to YouTube's page as
+    the link on every start as root. Read by the reviewer of 2026-12-18
+    from the app's code, not verified on the box: read
+    `window.h5vcc.runtime.initialDeepLink` in DevTools, and rule it out as
+    a cause of the "couldn't be decoded" dialogs. `tests/vacuumtube.sh`
+    pins the current order of the arguments.
+  - VacuumTube runs YouTube's page with `contextIsolation: false` and
+    `sandbox: false` next to a preload that uses fs, http and dgram: the
+    page shares its JavaScript world with Node-capable code, here as root.
+    Upstream's design; to weigh in the trial.
+- First start shows YouTube's sign-in code screen; "More options" has
+  "Watch as guest".
+- Driving it: a second instance forwards a deep link to the running one
+  (`electron --no-sandbox /usr/lib/vacuumtube/app.asar --deeplink URL` with
+  the first one's environment); setting `location` or `?v=` is dropped.
+  DevTools: `export ELECTRON_USER_FLAGS="--remote-debugging-port=9224"` in
+  an env.d file. A SIGTERM to the group ends electron with exit 133
+  (SIGTRAP; seen once) and mpv with 4 (leaving Live TV with Back gives 0).
+  Up to r23 Foyer showed "VacuumTube crashed (signal 5)" or "Live TV exited
+  with error 4" for that, also when the close came from Foyer's own menu:
+  it takes only exit status 0, 143 and 137 as a normal end (`report_exit`
+  in `foyer/src/core/app.cpp`). From r24 the wrapper reports 143 for a
+  requested close (App wrapper, above); not yet seen on the box.
+- Other candidates and sources: `plans/youtube-clients.md`.
+
 ### Hard reset on a forced DPM switch (2026-12-17)
 
 `echo auto > power_dpm_force_performance_level` right after `high`, on the
@@ -344,16 +466,30 @@ Copy the scripts to `/tmp` (tmpfs: a reboot wipes it) or stream one:
 `gamescopectl` needs `XDG_RUNTIME_DIR=/run/foyer
 GAMESCOPE_WAYLAND_DISPLAY=gamescope-0`.
 
+- **An idle screen is not a free TV.** Ask the user before driving the TV
+  (keys, launching or closing apps, commands through an app's server
+  session) and wait for the go-ahead. During a run, check before every
+  step that the app you launched is still the one running (`pidof` against
+  the launch pid): an exit or launch you did not cause means the user has
+  the remote. On 2026-12-17 a test started on an idle screen; the user sat
+  down mid-run and two Jellyfin "play on this device" commands changed the
+  channel in the user's own session, with the sound still muted by the
+  test.
 - `frame-pacing.py SECONDS [LABEL]`: flips/s, `dseq` (refresh periods per
   flip: 60 fps = all 1, 30 fps = all 2, 24 fps = 3/2 alternating), GPU
   clock and load, GPU ms per process, scanout planes, package power, CPU
   per process/thread.
 - `gamescopectl screenshot /tmp/x.png`: what is on the TV.
 - `inject-keys.py enter sleep=1 right ...`: a temporary uinput keyboard;
-  keys go to whatever is in front. In Foyer, `home home` = Home tab, first
-  tile (a first key may only wake the screensaver), then `right` = YouTube;
-  `esc` moves focus to the tab bar. Confirm with `Launched '...'` in
-  `foyer.log`.
+  keys go to whatever is in front. In Foyer a first key may only wake the
+  screensaver, and keys sent right after an app closed were lost. `home`
+  does not move the focus back to the first tile when a tile already has
+  it, and `down` from the third or fourth tile of the first row did not
+  reach the shorter second row: go `left` to the first tile, then count.
+  `esc` moves focus to the tab bar. Check the focus with a screenshot
+  before `enter`, and confirm with `Launched '<tile title>'` in
+  `foyer.log` (the app's log file is named after the title:
+  `apps/live-tv.log`).
 - `cdp.py info|media|frames N|gpuinfo|eval JS|nav URL`: DevTools for the
   QtWebEngine apps (Red, jellyfin-desktop) after
   `echo 'export QTWEBENGINE_REMOTE_DEBUGGING=127.0.0.1:9222' > /etc/foyer/env.d/90-debug`
@@ -369,7 +505,117 @@ GAMESCOPE_WAYLAND_DISPLAY=gamescope-0`.
 - `wpctl set-mute @DEFAULT_SINK@ 1` for quiet tests: it survives a reboot,
   set it back.
 - `scripts/build-apks.sh` fails at signing (`mktemp`) when `TMPDIR` points
-  outside the sandbox: `env -u TMPDIR scripts/build-apks.sh PKG`.
+  outside the sandbox: `env -u TMPDIR scripts/build-apks.sh PKG`. Same for
+  `scripts/build-debs.sh`, which then fails in `dpkg-deb` and leaves an
+  empty .deb behind.
+
+## Live TV (IPTV; foyer-session r24)
+
+`foyer-app iptv` (tile "Live TV") = mpv with a channel browser:
+`session/mpv/iptv.lua` + `iptv.conf` (→ `/usr/lib/foyer/mpv/`). No guide
+(EPG) and no recording: if those are wanted, Jellyfin Live TV on the server
+is the next step (`plans/iptv.md`).
+
+**Jellyfin Live TV, first trial 2026-12-17** (the user set up the M3U
+tuner, the XMLTV guide and a recordings folder on the server; details in
+`plans/iptv.md`, "Trial on the box"). Cut short, so no verdict yet. Seen:
+one 1080p30 channel played cleanly (VA-API, 30 fps on screen) but took
+25 s to start; one channel showed no picture and one got HTTP 500 from the
+server; the user saw Jellyfin draw icons over other content in the Live TV
+tab (not reproduced, cause open); the app shows all times in UTC because
+the box has no time zone.
+
+- Channel list: `/etc/foyer/iptv.url` holds the URL of an M3U playlist or a
+  local path. Default: iptv-org's US list
+  (`https://iptv-org.github.io/iptv/countries/us.m3u`). A URL is fetched
+  with curl (5 s to connect, 20 s and 8 MiB at most) into
+  `/var/lib/foyer/state/iptv/playlist.m3u` when there is no copy, when the
+  copy is older than 12 h or when it came from another URL (`playlist.url`
+  next to it holds the URL of the copy); if the fetch fails or brings
+  something that is no playlist, the cached copy is used and the next
+  start tries again. Without `iptv.url`: `/etc/foyer/iptv.m3u`.
+- Read from the playlist: title, `group-title` (several separated by `;`)
+  and the `#EXTVLCOPT` user agent / referrer lines. The title is what
+  follows the attributes: the `key="value"` pairs after the duration are
+  stepped over, so a comma in a value or a quote in a title does no harm.
+  Entries labelled `[Geo-blocked]` or `[Not 24/7]`, alone or together in
+  one pair of brackets (`[Not 24/7;Geo-blocked]`), are left out (script
+  option `iptv-skip`). 2026-12-18: 1,327 channels in 29 groups. The list is
+  remote data and not trusted:
+  - Only network stream URLs are taken, and of those only protocols that
+    mpv itself marks as safe network protocols (http, https, rtmp, rtmps,
+    rtsp, rtsps, rtp, srt, mms, mmsh): for these mpv lets what arrives
+    point only to other network streams. `udp://` is left out on purpose:
+    mpv treats what it receives on a UDP port like a file the user opened
+    (`check_origin` in its `stream.c`), so anyone who can send the box a
+    datagram could make it read and write local files (found by the review
+    of 2026-12-18). A scheme in upper case is stored in lower case (ffmpeg
+    knows no protocol `HTTP`).
+  - Titles, group names, user agents and referrers lose their control
+    characters and the bytes that never occur in UTF-8 (0xC0, 0xC1, 0xF5
+    to 0xFF), each replaced by a blank: the OSD of mpv 0.41 takes U+0092
+    as an escape code, that of mpv 0.40 (the Debian images) the bytes 0xFD
+    and 0xFE. A line of more than 4096 bytes is not read; as the `#EXTINF`
+    or URL line it takes its entry with it.
+  - A playlist group called Favourites or All channels is shown with
+    " (playlist)" after its name: those two names belong to the built-in
+    lists.
+  - A local list has to be a regular file (`foyer-app` stops with "no
+    channel list" otherwise). A list that cannot be read to its end is
+    logged and the channels read so far stay; with none, "no channels"
+    shows and Back still leaves. Before r24 a read error ended the script:
+    mpv stayed up without the script's keys, a black screen on which Back
+    did nothing (seen in the sandbox).
+- Keys: Up/Down = previous/next channel of the group, OK = channel list,
+  Left = group list (Favourites, the groups, All channels), Right =
+  favourite on/off, Back = close the list, or leave Live TV. Bound in mpv:
+  the arrows; Enter and `MBTN_LEFT` as OK (the air mouse's OK is a HID
+  button, `0x090001`, so a click wherever the pointer is); Esc, Backspace
+  and `GO_BACK` (HID AC Back) as Back. The lists are mpv's console
+  (`mp.input` select), which takes the keys and the pointer while one is
+  open: there Backspace only edits the search line, `GO_BACK` is unbound,
+  a click chooses the row under the pointer or, off the list, closes it,
+  and the highlight follows a pointer that moves over a row (an air
+  mouse's pointer moves with the hand, so OK then chose another channel
+  than Up and Down had reached). So while a list is open iptv.lua puts a
+  key section of its own on top: Back = close, OK = Enter = the
+  highlighted row, pointer movement taken and ignored. It has to follow
+  the console's, 0.1 s after the list opens: a key pressed or a pointer
+  moved before that gets the console's meaning. `window-dragging=no` in
+  iptv.conf, or an OK press with a moving pointer is taken for a window
+  drag and lost. Proven in the sandbox's mpv 0.41 (`tests/iptv.sh`: key
+  presses through mpv's input system, headless; for the pointer the list
+  is drawn on a real OSD, `--vo=kitty` with the picture thrown away).
+  **Not checked with the air mouse itself.**
+- State: `/var/lib/foyer/state/iptv/state.json` (last channel, its group,
+  favourites). The first start opens the group list on News; later starts
+  resume the last channel.
+- mpv: `hwdec=vaapi`, `deinterlace=auto`, `ytdl=no`, started with
+  `--no-config --include=iptv.conf`. The output is switched to SDR as for
+  the browser apps (`run_sdr`). "No signal" shows for a stream that fails
+  or ends, not for a channel change. A server that does not answer is
+  given up after 15 s (`network-timeout`); a first connection that fails
+  is not tried again; a stream that breaks off is connected again (four
+  tries, after waits of 0, 1, 3 and 7 s). Seen in `tests/iptv.sh`, not on
+  the box.
+- mpv's OSD and its console need a fontconfig font, and neither mpv nor
+  foyer-session depends on one: the box has a font only because chromium
+  pulls in font-opensans. Without a font the console fails when a list
+  opens (seen in the test sandbox, which has no font package:
+  `tests/iptv.sh` points mpv at the launcher's font for its OSD case). A
+  profile with `apps-media` and without `apps-browser` needs a font
+  package.
+- Measured with a uinput keyboard: ABC News Live 1080p = 30.1 fps on
+  screen, every frame held 2 refreshes, VA-API decode, direct scanout,
+  15 W. The first News channel stalled for seconds at a time. Free lists
+  carry dead and slow streams (`plans/iptv.md` counted about 11 % dead in
+  this one).
+- Off the box: `tests/iptv.sh` (keys, the pointer in a list, favourites,
+  parser, cache, mpv's arguments, "No signal"; real mpv in the sandbox)
+  and `tests/vacuumtube.sh` (config seeding, electron's arguments, the
+  default settings). When adding a check, break the thing it guards in a
+  copy of the tree and see the check fail: checks that could not fail
+  were found that way on 2026-12-18.
 
 ## Air mouse (XING WEI 2.4G, USB 4842:0001)
 
@@ -390,7 +636,7 @@ so the remote never reaches acpid's `poweroff`.
 |---|---|
 | Config | `/etc/foyer/` — `settings.toml`, `layout.toml`, `apps.d/*.toml`, `themes/`, `session.conf` |
 | Session | `/usr/lib/foyer/session.sh` on tty1 (OpenRC `inittab`) |
-| Logs | `/var/lib/foyer/state/foyer/foyer.log`, per-app in `.../apps/` |
+| Logs | `/var/lib/foyer/state/foyer/foyer.log` (emptied whenever a Foyer process starts, the in-app menu included), per-app in `.../apps/` |
 | Control | `foyer-ctl {audio,display,net,wifi,bt,sys,power} ...` |
 | Update | `foyer-update [--check] [TAG]` |
 | Restart UI | `kill -9 $(pidof gamescope-wl)` (init respawns the session) |
