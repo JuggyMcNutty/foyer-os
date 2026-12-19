@@ -24,7 +24,7 @@ big-picture launcher**, built for a specific device from a **profile**.
 | `profiles/` | Device profiles (`elitedesk-705-g5`, `geobook-240`, `ideapad-120s`, `generic-x86_64`, `qemu`) + `base/<distro>.pkgs` logical→package maps |
 | `scripts/` | `alpine-env.sh`, `build-apks.sh`, `make-image.sh`, `provision.sh`, `boot-test.sh` (+ Debian equivalents), `test.sh` |
 | `tests/` | Regression tests for the session scripts; `scripts/test.sh` runs them in the Alpine sandbox (busybox ash, mpv and LuaJIT as on the device) |
-| `.github/workflows/release.yml` | CI: APKs → images per profile → QEMU boot test → release on `v*` tags |
+| `.github/workflows/release.yml` | CI: tests (`scripts/test.sh`, shellcheck errors) and APKs → images per profile → QEMU boot test → release on `v*` tags |
 
 ## Quick start
 

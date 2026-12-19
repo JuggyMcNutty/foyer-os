@@ -1,7 +1,8 @@
 #!/bin/sh
 # newest-apk.sh DIR PKG... [--optional PKG...] — the newest build of each
 # package in DIR: its path, one per line. A package without a file is an
-# error; one named after --optional is left out.
+# error; one named after --optional is left out. At least one package has to
+# be named.
 #
 # out/apks keeps earlier builds next to the current one, and `apk add`, given
 # several files of one package, does not install the newest of them: of r0 to
@@ -10,11 +11,17 @@
 # file per package, chosen here. Which build is the newest is for apk to say
 # (`apk version -t`): by its rules a release comes after its _pre and _rc
 # builds, which a version sort of the file names puts first. So this runs
-# where apk is.
+# where apk is. The newest is the highest version, not the build made last:
+# after a version has been lowered, an older build with a higher one is
+# taken until it is deleted from DIR.
 set -eu
-[ $# -ge 1 ] || { echo "usage: newest-apk.sh DIR PKG... [--optional PKG...]" >&2; exit 2; }
+usage() { echo "usage: newest-apk.sh DIR PKG... [--optional PKG...]" >&2; exit 2; }
+[ $# -ge 2 ] || usage
 command -v apk >/dev/null 2>&1 || { echo "newest-apk.sh: no apk here (it runs in the build sandbox and on the target)" >&2; exit 1; }
 dir=$1; shift
+named=0
+for pkg in "$@"; do [ "$pkg" = --optional ] || named=1; done
+[ $named = 1 ] || usage
 need=1
 for pkg in "$@"; do
     if [ "$pkg" = --optional ]; then need=0; continue; fi

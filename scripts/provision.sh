@@ -28,16 +28,32 @@ PKGS=$(profile_pkgs)
 SESSION_CONF=$(profile_session_conf)
 echo "==> provisioning $HOST as '$PROFILE_TITLE' ($PROFILE_NAME, $BASE)"
 
+# Staging on the target: a directory of its own that only root can write to
+# (mktemp -d), not a fixed name in /tmp that another user could make first.
+# Readable for all (755): apt reads the .debs as its own user, _apt. Removed
+# at the end; a run that stops half-way leaves it behind (nothing removes
+# other /tmp/foyer-provision.* entries: anyone can make those). The answer
+# is taken only in mktemp's own shape: a line that a shell startup file on
+# the target printed must not reach the commands it goes into.
+stage_dir() {
+    STAGE=$(ssh "$HOST" 'd=$(mktemp -d /tmp/foyer-provision.XXXXXX) && chmod 755 "$d" && echo "$d"')
+    case "$STAGE" in
+    /tmp/foyer-provision.[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9]) ;;
+    *) echo "no staging directory on $HOST: '$STAGE'" >&2; exit 1 ;;
+    esac
+}
+
 if [ "$BASE" = debian ]; then
     # Stock Debian (trixie) target: apt packages + our .debs, systemd session.
     DEBS="${DEBS:-$REPO/out/debs/$SUITE}"
-    STAGE=/tmp/foyer-provision
-    ssh "$HOST" "rm -rf $STAGE && mkdir -p $STAGE"
     if [ $SRC = local ]; then
         ls "$DEBS"/foyer_*.deb >/dev/null 2>&1 || { echo "no .debs in $DEBS (run scripts/build-debs.sh)" >&2; exit 1; }
+    fi
+    stage_dir
+    if [ $SRC = local ]; then
         scp -q "$DEBS"/*.deb "$HOST:$STAGE/"
     fi
-    ssh "$HOST" "SUITE=$SUITE SRC=$SRC TAG=$TAG HOSTNAME_=$HOSTNAME PROFILE_NAME=$PROFILE_NAME" sh -s -- $PKGS <<'REMOTE'
+    ssh "$HOST" "STAGE=$STAGE SUITE=$SUITE SRC=$SRC TAG=$TAG HOSTNAME_=$HOSTNAME PROFILE_NAME=$PROFILE_NAME" sh -s -- $PKGS <<'REMOTE'
 set -eu
 export DEBIAN_FRONTEND=noninteractive
 cat > /etc/apt/sources.list.d/foyer-os.list <<SRC
@@ -49,14 +65,15 @@ apt-get install -y -qq "$@"
 if [ "$SRC" = release ]; then
     apt-get install -y -qq curl
     curl -fsSL "https://api.github.com/repos/JuggyMcNutty/foyer-os/releases/tags/$TAG" |
-        sed -n 's/.*"browser_download_url": *"\([^"]*\.deb\)".*/\1/p' | while read -r u; do curl -fsSL -o /tmp/foyer-provision/$(basename "$u") "$u"; done
+        sed -n 's/.*"browser_download_url": *"\([^"]*\.deb\)".*/\1/p' | while read -r u; do curl -fsSL -o "$STAGE/$(basename "$u")" "$u"; done
 fi
-apt-get install -y -qq -t "$SUITE-backports" gamescope pipewire pipewire-pulse wireplumber /tmp/foyer-provision/*.deb
+apt-get install -y -qq -t "$SUITE-backports" gamescope pipewire pipewire-pulse wireplumber "$STAGE"/*.deb
 echo "$HOSTNAME_" > /etc/hostname; hostnamectl set-hostname "$HOSTNAME_" 2>/dev/null || true
 echo "$PROFILE_NAME" > /etc/foyer/profile
 systemctl daemon-reload
 systemctl disable getty@tty1.service 2>/dev/null || true
 systemctl enable foyer-session.service NetworkManager.service seatd.service ssh.service 2>/dev/null || true
+rm -rf "$STAGE"
 echo "==> done: $(dpkg-query -W -f '${Package} ${Version}\n' 'foyer*' | tr '\n' ' ')"
 REMOTE
     printf '%s\n' "$SESSION_CONF" | ssh "$HOST" 'f=/etc/foyer/session.conf; grep -qE "^WIDTH=(native|[0-9])" $f 2>/dev/null || cat > $f'
@@ -65,10 +82,11 @@ REMOTE
     exit 0
 fi
 
-STAGE=/tmp/foyer-provision
-ssh "$HOST" "rm -rf $STAGE && mkdir -p $STAGE"
 if [ $SRC = local ]; then
     ls "$APKS"/foyer-*.apk >/dev/null 2>&1 || { echo "no APKs in $APKS (run scripts/build-apks.sh)" >&2; exit 1; }
+fi
+stage_dir
+if [ $SRC = local ]; then
     echo "==> copying APKs from $APKS"
     # newest-apk.sh goes along: out/apks may hold earlier builds of a package
     # too, and the target installs the newest of each.
@@ -83,9 +101,9 @@ fi
     done
     printf "HOSTNAME_='%s'\n" "$HOSTNAME"
 } | ssh "$HOST" "cat > $STAGE/env"
-ssh "$HOST" sh -s <<'REMOTE'
+ssh "$HOST" sh -s -- "$STAGE" <<'REMOTE'
 set -eu
-. /tmp/foyer-provision/env
+. "$1/env"
 echo "==> repositories ($ALPINE_BRANCH main + community)"
 printf '%s/%s/main\n%s/%s/community\n' "$ALPINE_MIRROR" "$ALPINE_BRANCH" "$ALPINE_MIRROR" "$ALPINE_BRANCH" > /etc/apk/repositories
 apk update -q
@@ -127,9 +145,10 @@ for s in sshd networking; do rc-update add $s default >/dev/null 2>&1 || true; d
 # time sync: keep an existing ntpd, else chronyd
 rc-update show default 2>/dev/null | grep -q ntpd || rc-update add chronyd default >/dev/null 2>&1 || true
 echo "$PROFILE_NAME" > /etc/foyer/profile
+rm -rf "$STAGE"
 echo "==> done: $(apk info -v foyer foyer-session 2>/dev/null | tr '\n' ' ')"
 REMOTE
 # session.conf: profile defaults, but keep a mode the user already picked
-printf '%s\n' "$SESSION_CONF" | ssh "$HOST" 'f=/etc/foyer/session.conf; if grep -qE "^WIDTH=(native|[0-9])" $f 2>/dev/null; then cat > /tmp/sc.new; grep "^RENDER_" /tmp/sc.new >> $f.tmp 2>/dev/null; grep -v "^RENDER_" $f >> $f.tmp; mv $f.tmp $f; else cat > $f; fi'
+printf '%s\n' "$SESSION_CONF" | ssh "$HOST" 'f=/etc/foyer/session.conf; if grep -qE "^WIDTH=(native|[0-9])" $f 2>/dev/null; then n=$(mktemp) || exit 1; cat > "$n"; { grep "^RENDER_" "$n"; grep -v "^RENDER_" $f; } > $f.tmp; mv $f.tmp $f; rm -f "$n"; else cat > $f; fi'
 [ "${VA_DRIVER:-}" != "" ] && ssh "$HOST" "mkdir -p /etc/foyer/env.d && printf 'export LIBVA_DRIVER_NAME=%s\n' '$VA_DRIVER' > /etc/foyer/env.d/libva.conf"
 echo "==> provisioned. Restart the session: ssh $HOST 'kill -9 \$(pidof gamescope-wl gamescope)' or reboot."

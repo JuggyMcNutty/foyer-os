@@ -17,6 +17,25 @@ env:
     sudo chmod 666 /dev/kvm || true
 
 jobs:
+  # ---- tests ---------------------------------------------------------------
+  # tests/*.sh in the pinned Alpine sandbox, as on the device (busybox ash,
+  # mpv, LuaJIT); the fonts for one of them come from the foyer submodule.
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - run: eval "$SETUP"
+      - name: regression tests (scripts/test.sh)
+        run: scripts/test.sh
+      - name: shellcheck, errors only (the profiles are sh fragments without a shebang)
+        run: |
+          command -v shellcheck >/dev/null || sudo apt-get install -y -qq shellcheck
+          git ls-files | while read -r f; do
+            [ -f "$f" ] || continue
+            case "$f" in *.sh) echo "$f" ;; *) head -c 20 "$f" | grep -q '^#!/bin/sh' && echo "$f" ;; esac
+          done | xargs shellcheck -s sh -S error
+
   # ---- packages -----------------------------------------------------------
   apks:
     runs-on: ubuntu-24.04
@@ -104,7 +123,7 @@ jobs:
   # ---- release --------------------------------------------------------------
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [apks, debs, portable, image]
+    needs: [tests, apks, debs, portable, image]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4

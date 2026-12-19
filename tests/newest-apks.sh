@@ -89,6 +89,9 @@ else
     is "an empty directory: nothing for optional packages" "$(newest "$T/empty" --optional foyer foyer-session)" "rc=0"
     is "an empty directory: an error for a package that is needed" \
         "$(newest "$T/empty" foyer) $(grep -c "no foyer APK in $T/empty" "$T/err")" "rc=1 1"
+    # a call that names no package is a mistake, not a request for nothing
+    is "no package named: a usage error" "$(newest "$T/empty") $(grep -c '^usage: ' "$T/err")" "rc=2 1"
+    is "--optional with no package after it: a usage error" "$(newest "$T/empty" --optional) $(grep -c '^usage: ' "$T/err")" "rc=2 1"
 
     # a file whose name gives no version that apk knows: next to a real build
     # of the package nothing says which is newer

@@ -10,6 +10,8 @@ app started with a remote-debugging port.
     cdp.py [--port N] frames SECONDS       decoded vs dropped frames over a window
     cdp.py [--port N] shot FILE.png        page screenshot
     cdp.py [--port N] gpuinfo              GPU feature status, video decoders, the browser's command line
+
+The port: --port N, else $CDP_PORT, else 9222.
 """
 import base64
 import json
@@ -22,18 +24,27 @@ import time
 import urllib.request
 
 args = sys.argv[1:]
-try:
-    PORT = int(os.environ.get("CDP_PORT", "9222"))
-except ValueError:
-    sys.exit("cdp: CDP_PORT takes a number, not '%s'" % os.environ["CDP_PORT"])
+
+
+def port_number(text, where):
+    """A TCP port, 1 to 65535; anything else ends the tool with a message."""
+    try:
+        port = int(text)
+    except ValueError:
+        port = 0
+    if not 0 < port < 65536:
+        sys.exit("cdp: %s takes a port number from 1 to 65535, not '%s'" % (where, text))
+    return port
+
+
 if args and args[0] == "--port":
     if len(args) < 2:
         sys.exit(__doc__)
-    try:
-        PORT = int(args[1])
-    except ValueError:
-        sys.exit("cdp: --port takes a number, not '%s'" % args[1])
+    PORT = port_number(args[1], "--port")
     args = args[2:]
+else:
+    # CDP_PORT only counts without --port
+    PORT = port_number(os.environ.get("CDP_PORT", "9222"), "CDP_PORT")
 
 
 def targets():
@@ -191,7 +202,7 @@ elif cmd == "media":
         except ValueError:
             secs = -1
         if not 0 <= secs < float("inf"):
-            sys.exit("cdp: media takes a number of seconds, not '%s'" % args[1])
+            sys.exit("cdp: media takes a number of seconds from 0 up, not '%s'" % args[1])
     ws, t = page()
     m, ev = ws.call("Media.enable")
     props = {}
