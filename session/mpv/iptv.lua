@@ -24,10 +24,11 @@
 --              (iptv-org marks "[Geo-blocked]", "[Not 24/7]" and
 --              "[Not 24/7;Geo-blocked]")
 --
--- Read from each entry: the title, group-title (several separated by ";")
--- and the #EXTVLCOPT http-user-agent / http-referrer lines, which mpv's own
--- playlist loader ignores. A line of more than 4096 bytes is not read, and
--- an entry whose #EXTINF or URL line is that long is left out.
+-- Read from each entry: the title, group-title (several separated by ";", a
+-- group named twice counting once) and the #EXTVLCOPT http-user-agent /
+-- http-referrer lines, which mpv's own playlist loader ignores. A line of
+-- more than 4096 bytes is not read, and an entry whose #EXTINF or URL line is
+-- that long is left out.
 
 local msg = require "mp.msg"
 local utils = require "mp.utils"
@@ -79,7 +80,10 @@ end
 -- the symbol. So the bytes that never occur in UTF-8 go as well (0xC0, 0xC1
 -- and 0xF5 to 0xFF); text that is valid UTF-8 holds none of them and stays
 -- as it is. Each one is replaced by a blank, not taken out: the bytes on
--- both sides of a removed character could join to a new one.
+-- both sides of a removed character could join to a new one. A playlist in
+-- Latin-1 instead of UTF-8 shows its accented letters wrongly: 0xC0, 0xC1
+-- and 0xF5 to 0xFF become blanks (ü is 0xFC), the others stay as they are,
+-- which is not UTF-8 (é is 0xE9). iptv-org's lists are UTF-8.
 local function clean(s)
     return (s:gsub("\194[\128-\159]", " "):gsub("[%c\192\193\245-\255]", " "))
 end
@@ -106,20 +110,33 @@ local function skipped(title)
     return false
 end
 
--- The title of an #EXTINF line: what follows the comma after the duration
--- and the attributes. The attributes (key="value") are stepped over one by
--- one: a value can hold commas and a title can hold quotes, so neither the
--- first comma nor the last quote of the line marks the place. Without
--- attributes the title follows the first comma.
-local function extinf_title(line)
+-- The title and the attributes of an #EXTINF line. The attributes follow
+-- the duration, each after a blank: key="value", or key=value without quotes
+-- (a value without blanks, commas and quotes of either kind then). They are
+-- stepped over one by one: a quoted value can hold commas and a title can
+-- hold quotes, so neither the first comma nor the last quote of the line
+-- marks the place. The title is what follows the comma after them; without
+-- attributes, what follows the first comma. Of a key that comes twice the
+-- first value counts. The stepping ends at the first attribute of another
+-- shape (a key without a value, a value in single quotes or an unquoted one
+-- with a quote in it, no blank before it): that attribute and the ones after
+-- it are not in the table.
+local function extinf(line)
+    local attrs = {}
     local _, pos = line:find("^#EXTINF:[^%s,]*")
     while true do
-        local _, last = line:find('^%s+[^%s=",]+="[^"]*"', pos + 1)
+        local _, last, k, v = line:find('^%s+([^%s=",]+)="([^"]*)"', pos + 1)
+        if not last then
+            _, last, k, v = line:find("^%s+([^%s=\",]+)=([^%s,\"']*)", pos + 1)
+            -- cut short by a quote: an attribute of another shape, not read
+            if last and line:find("^[\"']", last + 1) then last = nil end
+        end
         if not last then break end
+        if attrs[k] == nil then attrs[k] = v end
         pos = last
     end
     local comma = line:find(",", pos + 1, true)
-    return comma and line:sub(comma + 1) or ""
+    return comma and line:sub(comma + 1) or "", attrs
 end
 
 local function parse(path)
@@ -146,8 +163,12 @@ local function parse(path)
                 title, grp, ua, ref = nil, nil, nil, nil
             end
         elseif line:sub(1, 8) == "#EXTINF:" then
-            title = trim(clean(extinf_title(line)))
-            grp = clean(line:match('group%-title="([^"]*)"') or "")
+            local t, attrs = extinf(line)
+            title = trim(clean(t))
+            -- the group from the attributes; when they hold none (also on a
+            -- line whose stepping ended early), from group-title="..."
+            -- anywhere on the line, as before r25
+            grp = clean(attrs["group-title"] or line:match('group%-title="([^"]*)"') or "")
             ua, ref = nil, nil
         elseif line:sub(1, 11) == "#EXTVLCOPT:" then
             -- these two go into the HTTP request: no control characters either
@@ -161,11 +182,16 @@ local function parse(path)
             if scheme and SCHEMES[scheme:lower()] and title and title ~= ""
                and not skipped(title) and not by_url[url] then
                 local c = { name = title, url = url, ua = ua, referrer = ref, groups = {} }
+                local seen = {}
                 for part in (grp or ""):gmatch("[^;]+") do
                     local g = trim(part)
                     -- these two names belong to the built-in lists
                     if g == FAV or g == ALL then g = g .. " (playlist)" end
-                    if g ~= "" and g ~= "Undefined" then table.insert(c.groups, g) end
+                    -- a group named twice lists the channel once
+                    if g ~= "" and g ~= "Undefined" and not seen[g] then
+                        seen[g] = true
+                        table.insert(c.groups, g)
+                    end
                 end
                 if #c.groups == 0 then c.groups = { OTHER } end
                 table.insert(channels, c)
@@ -246,7 +272,12 @@ local function save_state()
         msg.warn("cannot write " .. o.state)
         return
     end
-    os.rename(tmp, o.state)
+    -- the rename can fail too (the state path is taken by a directory)
+    local renamed, err = os.rename(tmp, o.state)
+    if not renamed then
+        os.remove(tmp)
+        msg.warn("cannot write " .. o.state .. ": " .. tostring(err))
+    end
 end
 
 local function show(text, seconds) mp.osd_message(text, seconds or 4) end

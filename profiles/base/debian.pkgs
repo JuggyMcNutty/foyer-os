@@ -12,6 +12,6 @@ net-ethernet   network-manager
 net-wifi       network-manager wpasupplicant iw
 bt             bluez
 apps-browser   chromium
-apps-media     mpv yt-dlp
+apps-media     mpv yt-dlp fonts-open-sans
 boot-uefi      systemd-boot systemd-boot-efi
 boot-bios      syslinux syslinux-common extlinux

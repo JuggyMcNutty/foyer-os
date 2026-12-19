@@ -3,7 +3,7 @@
 # runtime. A forced high -> auto switch hard-reset the EliteDesk 705 G5
 # (AGENTS.md), so every writer only raises the level or undoes the 700 MHz pin:
 #   foyer-ctl sys gpu/clock    the session pin (GPU_PERF in session.conf)
-#   foyer-app jellyfin         the reset after the player, GPU_PERF=playback
+#   foyer-app jellyfin, iptv   the reset after the player, GPU_PERF=playback
 #   session/mpv/gpu-perf.lua   the pin while a video plays, GPU_PERF=playback
 # Allowed moves: auto -> profile_standard, auto/profile_standard -> high, and in
 # playback mode profile_standard -> auto. Everything else stays as it is.
@@ -147,6 +147,29 @@ EOF
             *) echo "FAIL  foyer-app jellyfin [GPU_PERF=$m] the player gets gpu-perf.lua: FOYER_MPV_SCRIPTS was '$got'"; fail=1 ;;
         esac
     done
+
+    # Live TV (foyer-app iptv): mpv runs gpu-perf.lua itself and can be killed
+    # with its pin in place, as the player above. The stand-in pins and exits.
+    # On an HDR session the reset comes after HDR is back on (run_sdr).
+    cat > "$T/bin/mpv" <<'EOF'
+#!/bin/sh
+if [ "${FOYER_GPU_PERF:-}" = playback ] && [ "$(cat "$DPM_FILE")" = auto ]; then
+    echo profile_standard > "$DPM_FILE"
+fi
+EOF
+    chmod +x "$T/bin/mpv"
+    printf '#EXTM3U\n#EXTINF:-1,One\nhttp://one.invalid/a\n' > "$T/conf/iptv.m3u"
+    tv() {   # FOYER_HDR FOYER_GPU_PERF START EXPECTED
+        echo "$3" > "$F"
+        PATH="$T/bin:$PATH" FOYER_CONF="$T/conf" XDG_STATE_HOME="$T/state" FOYER_HDR="$1" FOYER_GPU_PERF="$2" \
+            FOYER_RENDER_WIDTH=1920 DPM_FILE="$F" sh "$T/bin/foyer-app" iptv >/dev/null 2>&1
+        check "foyer-app iptv [HDR=$1, GPU_PERF=$2] player gone, level was $3" "$4"
+    }
+    tv 0 playback auto             auto
+    tv 1 playback auto             auto
+    tv 0 playback high             high
+    tv 0 session  auto             auto
+    tv 0 session  profile_standard profile_standard
 fi
 
 # ---- gpu-perf.lua under a stand-in for mpv's script API --------------------------

@@ -13,6 +13,6 @@ net-ethernet   ifupdown-ng
 net-wifi       wpa_supplicant iw
 bt             bluez bluez-openrc
 apps-browser   chromium
-apps-media     mpv yt-dlp
+apps-media     mpv yt-dlp font-opensans
 boot-uefi      systemd-boot
 boot-bios      syslinux

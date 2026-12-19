@@ -16,10 +16,16 @@
 #      list holds exactly these, and the state file keeps them over a restart.
 #   2. The playlist parser: network streams only, and of those only protocols
 #      that mpv marks network-safe (no udp://), a scheme in upper case handed
-#      to mpv in lower case; entries labelled [Geo-blocked] or [Not 24/7],
-#      alone or together in one pair of brackets, left out, other text in
-#      brackets being no label; the title is what follows the attributes, also
-#      when it holds quotes and commas or an attribute value holds a comma;
+#      to mpv in lower case (and such a channel resumed from the state file);
+#      entries labelled [Geo-blocked] or [Not 24/7], alone or together in one
+#      pair of brackets or in a later pair, left out, other text in brackets
+#      being no label; the title is what follows the attributes, also when it
+#      holds quotes and commas, an attribute value holds a comma or attributes
+#      come without quotes (the group too); a group named twice in one
+#      group-title lists its channel once; a line whose attributes cannot be
+#      stepped through keeps its group; a value in single quotes, or an
+#      unquoted one with a quote in it, is not read: the group then comes
+#      from group-title="..." elsewhere on the line, if there is one;
 #      the #EXTVLCOPT user agent reaches its channel and no other; titles,
 #      group names, user agents and referrers lose their control characters,
 #      titles and group names also the bytes that never occur in UTF-8 (the
@@ -30,13 +36,16 @@
 #      no-channels message shows and Back still leaves.
 #   3. "No signal" for a stream that fails or ends, within 20 s also when the
 #      server takes the connection and never answers; not for a channel change.
-#   4. A state file that cannot be written in full does not replace the old one.
+#   4. A state file that cannot be written in full does not replace the old
+#      one; one that cannot be renamed into place (a directory there) is
+#      warned about and leaves no new file behind.
 #   5. foyer-app iptv: mpv is started without the user's config, with
 #      iptv.conf, the channel browser, the list, the state file and
 #      gpu-perf.lua, and on an HDR session with the output switched to SDR;
-#      the playlist is fetched again (8 MiB at most) when the cached copy is
-#      missing, older than 12 h or from another URL, and kept when the fetch
-#      fails or brings something that is no playlist; a local path in
+#      the playlist is fetched again (8 MiB at most, http and https only) when
+#      the cached copy is missing, older than 12 h or from another URL, and
+#      kept when the fetch fails or brings something that is no playlist; the
+#      URL is read without blanks and Windows line ends; a local path in
 #      iptv.url, or without iptv.url the file iptv.m3u of the config
 #      directory, is the list and nothing is fetched; a list that is no
 #      regular file, and a missing iptv.lua or iptv.conf, are reported and mpv
@@ -165,6 +174,7 @@ EOF
 
 ALPHA='{"last":"http://127.0.0.1:9/alpha.m3u8","group":"News"}'
 FULL_DISK=
+STATE_DIR=   # 1: a directory takes the place of the state file
 # more for --msg-level, for one run: ",input=trace" (mpv then logs every key
 # section it enables) or ",statusline=status" (mpv then prints its OSD messages,
 # as it has no window to show them in)
@@ -174,6 +184,7 @@ play() {     # STATE_JSON("" = first start) STEPS [PLAYLIST] -> $status, $T/log,
     rm -f "$T/state.json" "$T/state.json.tmp"
     [ -n "$1" ] && printf '%s\n' "$1" > "$T/state.json"
     [ -n "$FULL_DISK" ] && ln -s /dev/full "$T/state.json.tmp"
+    [ -n "$STATE_DIR" ] && mkdir "$T/state.json"
     FOYER_GPU_PERF=no timeout 40 mpv --no-config --include="$ROOT/session/mpv/iptv.conf" \
         --force-window=no --vo=null --ao=null --input-terminal=no \
         --msg-level="all=error,iptv=info,drive=info$TRACE" \
@@ -443,8 +454,8 @@ else
     # or [Not 24/7], also when one pair of brackets holds several, separated by
     # ";", as iptv-org writes them. Other text in brackets is no label.
     # Titles: what follows the attributes, whatever the title and the attribute
-    # values hold: quotes and commas in the title, a comma in a value. Without
-    # attributes, what follows the first comma.
+    # values hold: quotes and commas in the title, a comma in a quoted value.
+    # Without attributes, what follows the first comma.
     # Scheme: in upper case it is handed to mpv in lower case, the rest of the
     # URL as it is.
     cat > "$T/shapes.m3u" <<'EOF'
@@ -467,6 +478,8 @@ http://127.0.0.1:9/hd.m3u8
 http://127.0.0.1:9/1080p.m3u8
 #EXTINF:-1 group-title="Labels",Almost [Geo-blocked in Europe]
 http://127.0.0.1:9/almost.m3u8
+#EXTINF:-1 group-title="Labels",Labelled Later (720p) [HD] [Geo-blocked]
+http://127.0.0.1:9/later.m3u8
 #EXTINF:-1 tvg-name="x, y" group-title="Titles",Comma, In "Title"
 http://127.0.0.1:9/comma.m3u8
 #EXTINF:-1 group-title="Titles",He said "hi", then left
@@ -477,19 +490,72 @@ http://127.0.0.1:9/value.m3u8
 http://127.0.0.1:9/noattr.m3u8
 #EXTINF:-1,Upper Case Scheme
 HTTP://127.0.0.1:9/Upper/Case.M3U8
+#EXTINF:-1 tvg-chno=5 tvg-name="a, b" group-title="Unquoted",Unquoted First
+http://127.0.0.1:9/unquoted1.m3u8
+#EXTINF:-1 group-title=Unquoted tvg-name="c, d",Unquoted Group
+http://127.0.0.1:9/unquoted2.m3u8
+#EXTINF:-1 group-title="Twice;Twice; Twice ",Named Twice
+http://127.0.0.1:9/twice1.m3u8
+#EXTINF:-1 group-title="Twice",Named Once
+http://127.0.0.1:9/twice2.m3u8
+#EXTINF:-1 tvg-id="a"group-title="Odd",No Blank Between
+http://127.0.0.1:9/odd1.m3u8
+#EXTINF:-1 radio group-title="Odd",Bare Key
+http://127.0.0.1:9/odd2.m3u8
+#EXTINF:-1 group-title='Quoted Odd',Single Quoted Group
+http://127.0.0.1:9/single.m3u8
+#EXTINF:-1 group-title='Quoted Odd' group-title="Quote Fallback",Single Then Double
+http://127.0.0.1:9/single2.m3u8
+#EXTINF:-1 group-title=Children's,Apostrophe Group
+http://127.0.0.1:9/apostrophe.m3u8
 EOF
     play '{"last":"http://127.0.0.1:9/kept.m3u8","group":"Labels"}' \
         "wait:1 key:DOWN wait:0.3 key:DOWN wait:0.3 key:DOWN wait:0.3 key:DOWN wait:0.3 end" "$T/shapes.m3u"
-    is "parser: entries labelled [Geo-blocked] or [Not 24/7], alone or together in one pair of brackets, are left out; other text in brackets is no label" \
+    is "parser: entries labelled [Geo-blocked] or [Not 24/7], alone or together in one pair of brackets or in a later pair, are left out; other text in brackets is no label" \
         "$(tuned)" "Kept [Labels 1/4];Sharp [HD] [Labels 2/4];News [1080p] [Labels 3/4];Almost [Geo-blocked in Europe] [Labels 4/4];Kept [Labels 1/4];"
     play '{"last":"http://127.0.0.1:9/comma.m3u8","group":"Titles"}' "wait:1 key:DOWN wait:0.3 key:DOWN wait:0.3 end" "$T/shapes.m3u"
     is "parser: the title is what follows the attributes, with its quotes and commas, also after a comma in an attribute value" \
         "$(tuned)" 'Comma, In "Title" [Titles 1/3];He said "hi", then left [Titles 2/3];After A Comma In A Value [Titles 3/3];'
     play '{"last":"http://127.0.0.1:9/noattr.m3u8"}' "wait:1 key:DOWN wait:0.3 end" "$T/shapes.m3u"
     is "parser: without attributes the title is what follows the first comma" \
-        "$(tuned)" 'No Attributes, "Quoted", More [Other 1/2];Upper Case Scheme [Other 2/2];'
+        "$(tuned)" 'No Attributes, "Quoted", More [Other 1/4];Upper Case Scheme [Other 2/4];'
     is "parser: a scheme in upper case is handed to mpv in lower case, the rest of the URL as it is" \
         "$(loaded | sed 's/ ua=.*//' | tr '\n' ';')" "http://127.0.0.1:9/noattr.m3u8;http://127.0.0.1:9/Upper/Case.M3U8;"
+    # the state file holds the URL as it was handed to mpv: it resumes there
+    play '{"last":"http://127.0.0.1:9/Upper/Case.M3U8"}' "wait:1 end" "$T/shapes.m3u"
+    is "parser: a channel whose URL had a scheme in upper case is resumed at the next start" \
+        "$(tuned)" "Upper Case Scheme [Other 2/4];"
+    # Attributes without quotes (key=value) are stepped over as well: the title
+    # is not taken from the comma in a quoted value after them, and the group
+    # can be one of them
+    play '{"last":"http://127.0.0.1:9/unquoted1.m3u8","group":"Unquoted"}' "wait:1 key:DOWN wait:0.3 end" "$T/shapes.m3u"
+    is "parser: attributes without quotes, also as the group, before a quoted value with a comma" \
+        "$(tuned)" "Unquoted First [Unquoted 1/2];Unquoted Group [Unquoted 2/2];"
+    # a group named twice in one group-title (also with blanks around it) lists
+    # the channel once
+    play '{"last":"http://127.0.0.1:9/twice1.m3u8","group":"Twice"}' "wait:1 key:DOWN wait:0.3 key:DOWN wait:0.3 end" "$T/shapes.m3u"
+    is "parser: a group named twice in one group-title lists the channel once" \
+        "$(tuned)" "Named Twice [Twice 1/2];Named Once [Twice 2/2];Named Twice [Twice 1/2];"
+    # Lines the attributes cannot be stepped through on (no blank before an
+    # attribute, a key without a value): the title as before, and the group
+    # from group-title="..." anywhere on the line, as the parser before r25 did
+    play '{"last":"http://127.0.0.1:9/odd1.m3u8","group":"Odd"}' "wait:1 key:DOWN wait:0.3 end" "$T/shapes.m3u"
+    is "parser: a line whose attributes cannot be stepped through keeps its group" \
+        "$(tuned)" "No Blank Between [Odd 1/2];Bare Key [Odd 2/2];"
+    # A value in single quotes is not read: a single quote ends the stepping.
+    # So a group in single quotes is no group, as before r25, and its quotes
+    # never become part of a group name.
+    play '{"last":"http://127.0.0.1:9/single.m3u8"}' "wait:1 end" "$T/shapes.m3u"
+    is "parser: a group in single quotes is not read" "$(tuned)" "Single Quoted Group [Other 3/4];"
+    # A quote in an unquoted value ends the stepping too: the value is not
+    # read, also not the part before the quote
+    play '{"last":"http://127.0.0.1:9/apostrophe.m3u8"}' "wait:1 end" "$T/shapes.m3u"
+    is "parser: an unquoted group with a quote in it is not read" "$(tuned)" "Apostrophe Group [Other 4/4];"
+    # After the attribute the stepping ended at, the group comes from
+    # group-title="..." elsewhere on the line, as on the lines above
+    play '{"last":"http://127.0.0.1:9/single2.m3u8"}' "wait:1 end" "$T/shapes.m3u"
+    is "parser: after a value in single quotes the group comes from group-title=\"...\" on the line" \
+        "$(tuned)" "Single Then Double [Quote Fallback 1/1];"
 
     # A playlist that cannot be read: a directory in its place. The error is
     # logged and the script goes on: its message for a playlist without channels
@@ -530,6 +596,22 @@ EOF
     else
         echo "skip  full disk: no /dev/full here"
     fi
+
+    # The state file's place is taken by a directory: the new file is written
+    # but cannot be renamed into place. A warning, and the new file is taken
+    # away. (The script starts as on a first start: the directory cannot be
+    # read.) First start: the group list on News; Down = Sports; Down = Echo.
+    STATE_DIR=1
+    play "" "wait:1 key:DOWN wait:0.1 click:MBTN_LEFT wait:0.5 key:DOWN wait:0.1 click:MBTN_LEFT wait:0.5 end"
+    STATE_DIR=
+    is "state path taken by a directory: the channel is tuned all the same" "$(tuned)" "Echo Sports [Sports 2/2];"
+    is "state path taken by a directory: a warning for the failed save" "$(count "^\[iptv\] cannot write $T/state.json: ")" 1
+    if [ ! -e "$T/state.json.tmp" ]; then
+        ok "state path taken by a directory: the new file is removed"
+    else
+        bad "state path taken by a directory: the new file is still there: $(ls -l "$T/state.json.tmp" 2>&1)"
+    fi
+    rmdir "$T/state.json"
 
     # a stream that ends: 0.1 s of silence (WAV, 8 kHz mono), served once by nc.
     # Its length is announced: iptv.conf makes mpv reconnect to a stream that
@@ -642,7 +724,7 @@ out=; url=
 while [ $# -gt 0 ]; do
     case "$1" in
         -o) out=$2; shift ;;
-        --max-time|--connect-timeout|--max-filesize) shift ;;
+        --max-time|--connect-timeout|--max-filesize|--proto|--proto-redir) shift ;;
         -*) ;;
         *) url=$1 ;;
     esac
@@ -687,6 +769,8 @@ else
         "--no-config --include=$ROOT/session/mpv/iptv.conf --script=$ROOT/session/mpv/iptv.lua --script-opts-append=iptv-playlist=$LIST --script-opts-append=iptv-state=$T/state/iptv/state.json --script=$ROOT/session/mpv/gpu-perf.lua"
     is "foyer-app iptv: the fetch gives up connecting after 5 s" "$(grep -c -- '--connect-timeout 5 ' "$T/stub/curl.log")" 1
     is "foyer-app iptv: the fetch takes 8 MiB at most" "$(grep -c -- '--max-filesize 8388608 ' "$T/stub/curl.log")" 1
+    is "foyer-app iptv: the fetch takes http and https only, also where the server sends it on" \
+        "$(grep -c -- '--proto =http,https --proto-redir =http,https ' "$T/stub/curl.log")" 1
     app
     is "foyer-app iptv: a second start within 12 h does not fetch" "$(fetches) $(starts)" "1 2"
 
@@ -776,6 +860,14 @@ EOF
     app
     is "foyer-app iptv: a list that is a directory is reported, mpv not started" \
         "$status $(( $(starts) - started )) $(grep -c "no channel list: $T/dir.m3u" "$T/err")" "127 2 1"
+
+    # iptv.url as an editor on Windows may leave it: an empty first line, blanks
+    # around the URL and "\r" before each line end. curl gets the URL alone.
+    printf '\r\n  http://five.invalid/list.m3u \r\n' > "$T/conf/iptv.url"
+    app
+    is "foyer-app iptv: the URL is read without the blanks and Windows line ends around it" \
+        "$status $(sed -n '$p' "$T/stub/curl.log" | sed 's/.* //') $(source_of)" \
+        "0 http://five.invalid/list.m3u http://five.invalid/list.m3u"
 fi
 
 [ $fail = 0 ] && echo "PASS" || echo "FAILED"

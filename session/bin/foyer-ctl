@@ -678,11 +678,22 @@ display:mode/revert)
     fi
     ;;
 display:render/set)
-    # Internal render size (UI/app) independent of output: WxH or "native"
+    # Internal render size (UI/app) independent of output: WxH or "native".
+    # The numbers go into session.conf, which session.sh reads as shell
+    # code: anything else is refused, as by the other setters. At most 5
+    # digits each: gamescope gets them at the next start, without the
+    # keep/revert trial of mode/set.
     M="$1"
+    case "$M" in
+    native|"") RW=""; RH="" ;;
+    [1-9]*x[1-9]*)
+        RW=${M%x*}; RH=${M#*x}
+        case "$RW$RH" in *[!0-9]*) echo "FAIL bad size '$M'"; exit 1 ;; esac
+        { [ ${#RW} -le 5 ] && [ ${#RH} -le 5 ]; } || { echo "FAIL bad size '$M'"; exit 1; }
+        ;;
+    *) echo "FAIL bad size '$M'"; exit 1 ;;
+    esac
     [ -f "$SESSION_CONF" ] || { echo "FAIL no session.conf"; exit 1; }
-    if [ "$M" = native ] || [ -z "$M" ]; then RW=""; RH=""
-    else RW=$(echo "$M" | cut -dx -f1); RH=$(echo "$M" | cut -dx -f2); fi
     for kv in "RENDER_WIDTH=$RW" "RENDER_HEIGHT=$RH"; do
         k=${kv%%=*}
         if grep -q "^$k=" "$SESSION_CONF"; then sed -i "s/^$k=.*/$kv/" "$SESSION_CONF"

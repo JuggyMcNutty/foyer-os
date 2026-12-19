@@ -12,6 +12,9 @@
 #      does not start the app, and the output is still switched back
 #   5. the Jellyfin wrapper: the same, with its own reset after the player has
 #      ended
+#   6. a gamescopectl that hangs in the cleanup (HDR back on, the refresh-rate
+#      reset) is given up after 5 s: the wrapper ends with the app's status
+#      and says in the app's log what could not be done
 # Runs a copy of foyer-app with stand-in programs: no device needed.
 #   sh tests/app-close.sh
 # shellcheck disable=SC2015  # `test && ok || bad`: ok cannot fail, so this is if-else
@@ -46,12 +49,14 @@ cp "$T/bin/red" "$T/bin/jellyfin-desktop"
 # gamescope's control tool: logs the call when it is done. Switching HDR back on
 # and resetting the refresh rate take a moment, as they do on the TV; with
 # $STUB_SLOW_OFF so does switching HDR off, and the test is told when it began.
+# The call named in $STUB_HANG never ends by itself (a gamescope that hangs).
 cat > "$T/bin/gamescopectl" <<'EOF'
 #!/bin/sh
 if [ "$1 $2" = "hdr_enabled 0" ] && [ -n "${STUB_SLOW_OFF:-}" ]; then
     sed 's/.*) //' "/proc/$$/stat" | cut -d' ' -f3 > "$STUB_DIR/switching"
     sleep 1
 fi
+[ "$1 $2" = "${STUB_HANG:-}" ] && exec sleep 30
 case "$1 $2" in "hdr_enabled 1"|"debug_set_fps_limit 0") sleep 1 ;; esac
 echo "$*" >> "$STUB_DIR/gamescopectl.log"
 EOF
@@ -69,13 +74,14 @@ await() {
 
 APP=youtube
 SDR_APPS=yes     # SDR_APPS of session.conf, as session.sh hands it to the apps
-run() {      # HDR(0|1) CLOSE(none|once|twice|early) [STUB_EXIT] -> $status, $T/out/gamescopectl.log
+HANG=            # a gamescopectl call that hangs ("hdr_enabled 1", ...)
+run() {      # HDR(0|1) CLOSE(none|once|twice|early) [STUB_EXIT] -> $status, $T/out/gamescopectl.log, $T/out/err
     rm -f "$T"/out/*
     status=none
     slow=; [ "$2" = early ] && slow=1
-    STUB_DIR="$T/out" STUB_EXIT="${3:-}" STUB_SLOW_OFF="$slow" PATH="$T/bin:$PATH" FOYER_CONF="$T/conf" \
+    STUB_DIR="$T/out" STUB_EXIT="${3:-}" STUB_SLOW_OFF="$slow" STUB_HANG="$HANG" PATH="$T/bin:$PATH" FOYER_CONF="$T/conf" \
         FOYER_HDR="$1" FOYER_SDR_APPS="$SDR_APPS" FOYER_REFRESH_SWITCH=yes FOYER_GPU_PERF=session \
-        FOYER_RENDER_WIDTH=1920 setsid -w sh "$T/bin/foyer-app" "$APP" >/dev/null 2>&1 &
+        FOYER_RENDER_WIDTH=1920 setsid -w sh "$T/bin/foyer-app" "$APP" >/dev/null 2>"$T/out/err" &
     pid=$!
     case "$2" in
     none) ;;
@@ -135,6 +141,19 @@ run 1 early
 [ ! -e "$T/out/pgid" ] && ok "HDR session, closed before the app is up: the app is not started" || bad "HDR session, closed before the app is up: the app was started anyway"
 [ "$(hdr_log)" = "hdr_enabled 1," ] && ok "HDR session, closed before the app is up: HDR is back on" || bad "HDR session, closed before the app is up: gamescopectl calls were '$(hdr_log)'"
 
+# A gamescope that hangs: switching HDR back on never returns. The wrapper gives
+# it up after 5 s, ends with the app's own status and says so in the app's log
+# (Foyer keeps its stderr there). The call it gave up is not logged: it never
+# ended.
+HANG="hdr_enabled 1"
+began=$(date +%s); run 1 none 0; took=$(( $(date +%s) - began )); HANG=
+[ "$status $(hdr_log)" = "0 hdr_enabled 0,app-end," ] && [ "$took" -ge 4 ] && [ "$took" -le 9 ] \
+    && ok "HDR session, gamescopectl hangs when HDR goes back on: given up after 5 s, the app's status is passed on" \
+    || bad "HDR session, gamescopectl hangs when HDR goes back on: status $status after ${took}s, gamescopectl calls and the app's end were '$(hdr_log)'"
+[ "$(grep -c 'could not switch the HDR output back on' "$T/out/err")" = 1 ] \
+    && ok "HDR session, gamescopectl hangs when HDR goes back on: the app's log says so" \
+    || bad "HDR session, gamescopectl hangs when HDR goes back on: the app's log has '$(cat "$T/out/err")'"
+
 # ---- foyer-app jellyfin ------------------------------------------------------
 if command -v jellyfin-desktop >/dev/null 2>&1; then
     echo "skip  jellyfin wrapper: a real jellyfin-desktop is installed here"
@@ -152,6 +171,16 @@ else
     run 1 none 3
     [ "$status" = 3 ] && ok "jellyfin, player fails by itself: 3 passed through" || bad "jellyfin, player fails by itself: got $status, expected 3"
     [ "$(hdr_log)" = "app-end,debug_set_fps_limit 0," ] && ok "jellyfin, player fails by itself: refresh rate reset after it, HDR untouched" || bad "jellyfin, player fails by itself: gamescopectl calls and the player's end were '$(hdr_log)'"
+
+    # the refresh-rate reset hangs: given up after 5 s, as above
+    HANG="debug_set_fps_limit 0"
+    began=$(date +%s); run 0 none 0; took=$(( $(date +%s) - began )); HANG=
+    [ "$status $(hdr_log)" = "0 app-end," ] && [ "$took" -ge 4 ] && [ "$took" -le 9 ] \
+        && ok "jellyfin, gamescopectl hangs on the refresh-rate reset: given up after 5 s, the player's status is passed on" \
+        || bad "jellyfin, gamescopectl hangs on the refresh-rate reset: status $status after ${took}s, gamescopectl calls and the player's end were '$(hdr_log)'"
+    [ "$(grep -c 'could not reset the refresh rate' "$T/out/err")" = 1 ] \
+        && ok "jellyfin, gamescopectl hangs on the refresh-rate reset: the app's log says so" \
+        || bad "jellyfin, gamescopectl hangs on the refresh-rate reset: the app's log has '$(cat "$T/out/err")'"
 fi
 
 [ $fail = 0 ] && echo "PASS" || echo "FAILED"

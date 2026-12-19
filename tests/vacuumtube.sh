@@ -4,9 +4,10 @@
 #      starts leave that file alone (it is the user's from then on); a copy
 #      that fails leaves no part of a config behind, the app starts anyway
 #      and the next start copies again
-#   2. the app is started through electron with the packaged app.asar, full
-#      screen, and without electron's sandbox when the session runs as root;
-#      arguments after the app id follow these
+#   2. the app is started through electron with the packaged app.asar first,
+#      then full screen, and without electron's sandbox when the session runs
+#      as root; arguments after the app id follow these. Only options follow
+#      the app's path: VacuumTube takes a word that is no option as a link
 #   3. on an HDR session the output is switched to SDR for it, and back
 #   4. the app's own exit status is passed on; a missing app.asar or a missing
 #      electron is reported and nothing is started
@@ -75,7 +76,12 @@ app
 is "first start: our default settings become VacuumTube's config" \
     "$status $(cmp -s "$CONF" "$DEFAULTS" && echo same)" "0 same"
 is "electron is started with the packaged app, full screen (as root: without its sandbox)" \
-    "$(cat "$T/stub/electron.log" 2>/dev/null)" "${NS}$T/vt/app.asar --fullscreen"
+    "$(cat "$T/stub/electron.log" 2>/dev/null)" "$T/vt/app.asar ${NS}--fullscreen"
+# VacuumTube opens the last argument after its own path that is no option as a
+# link at start (src/index.js): on a plain start only options may follow the
+# path, or the app is handed a link it did not ask for (before: its own path)
+is "the app's path comes first, and only options follow it" \
+    "$(awk -v p="$T/vt/app.asar" 'NR == 1 { ok = ($1 == p); for (i = 2; i <= NF; i++) if ($i !~ /^--/) ok = 0; print ok ? "yes" : "no" }' "$T/stub/electron.log" 2>/dev/null)" "yes"
 is "SDR session: the output is left alone" "$(hdr_log)" ""
 
 # from here on the config is the user's
@@ -122,7 +128,7 @@ is "the next start copies the defaults again, and leaves nothing but the config"
 app "" --deeplink "https://www.youtube.com/watch?v=test"
 is "arguments after the app id reach electron, after --fullscreen" \
     "$status $(sed -n '$p' "$T/stub/electron.log" 2>/dev/null)" \
-    "0 ${NS}$T/vt/app.asar --fullscreen --deeplink https://www.youtube.com/watch?v=test"
+    "0 $T/vt/app.asar ${NS}--fullscreen --deeplink https://www.youtube.com/watch?v=test"
 
 # ---- the default settings ---------------------------------------------------------
 # VacuumTube reads its config with JSON.parse, discards a file that does not

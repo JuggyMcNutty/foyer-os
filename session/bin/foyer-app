@@ -28,10 +28,13 @@ fi
 CHROMIUM_ARGS="$NOSANDBOX --kiosk --start-fullscreen --noerrdialogs --disable-session-crashed-bubble --no-first-run --disable-features=Translate"
 SMARTTV_UA='Mozilla/5.0 (Linux; Tizen 2.3; SmartHub; SMART-TV) AppleWebKit/538.1 (KHTML, like Gecko) TV Safari/538.1'
 
-read_url() {
-    f="$HTPC_CONF/$1.url"
-    [ -r "$f" ] && tr -d '\n' < "$f"
+# The first line of a file that is not empty, without the blanks around it
+# and without its line end, also a Windows one: an editor may leave a "\r",
+# with which curl and chromium get a URL that does not exist.
+first_line() {
+    [ -r "$1" ] && tr -d '\r' < "$1" | sed -n '/[^[:space:]]/{s/^[[:space:]]*//;s/[[:space:]]*$//;p;q;}'
 }
+read_url() { first_line "$HTPC_CONF/$1.url"; }
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
@@ -86,34 +89,70 @@ run_app() {
 # output is switched to SDR while the app runs and back when it exits; the
 # TV re-syncs for a second or two each way. SDR_APPS=no in session.conf
 # keeps HDR on. Does not return.
+#   run_sdr CLEANUP CMD...    CLEANUP as for run_app ("" = none); it runs
+#                             after the output is back to HDR
 run_sdr() {
+    sdr_after=$1; shift
     if [ "${FOYER_HDR:-}" != 1 ] || [ "${FOYER_SDR_APPS:-yes}" = no ] || ! have gamescopectl; then
-        run_app "" "$@"
+        run_app "$sdr_after" "$@"
     fi
-    # A close request during the switch (it also ends gamescopectl) is noted
-    # as in run_app: its check then does not start the app, and HDR is
-    # switched back on. A request in the instant between that check and the
-    # start of the app has the effect described there: the app starts.
+    # A close request during the switch (with busybox's timeout it also ends
+    # gamescopectl: gsctl) is noted as in run_app: its check then does not
+    # start the app, and HDR is switched back on. A request in the instant
+    # between that check and the start of the app has the effect described
+    # there: the app starts.
     trap 'closing=1' TERM INT HUP
-    gamescopectl hdr_enabled 0 >/dev/null 2>&1
-    run_app hdr_on "$@"
+    gsctl hdr_enabled 0
+    run_app sdr_end "$@"
 }
 # shellcheck disable=SC2329  # called by name, as run_app's CLEANUP
-hdr_on() { gamescopectl hdr_enabled 1 >/dev/null 2>&1; }
+sdr_end() {
+    hdr_on
+    [ -z "$sdr_after" ] || "$sdr_after"
+}
+# shellcheck disable=SC2329  # called by sdr_end, itself called by name
+hdr_on() {
+    gsctl hdr_enabled 1 || echo "foyer-app: could not switch the HDR output back on (gamescopectl hdr_enabled 1)" >&2
+}
+
+# gamescope's control tool, for 5 s at most: it waits for gamescope, and a
+# gamescope that hangs must not keep the wrapper from ending, the less so as
+# its cleanup runs with the signals ignored (run_app). KILL, as the tool
+# inherits those ignored signals. busybox's timeout runs the tool in the
+# wrapper's process group, so Foyer's close request reaches it; GNU's (the
+# Debian images) gives it a group of its own, and a close request during the
+# switch before the app then waits for the switch to end. Without a timeout
+# command the tool runs as before, unbounded.
+gsctl() {
+    if have timeout; then
+        timeout -s KILL 5 gamescopectl "$@" </dev/null >/dev/null 2>&1
+    else
+        gamescopectl "$@" </dev/null >/dev/null 2>&1
+    fi
+}
+
+# The GPU clock pin of gpu-perf.lua (GPU_PERF=playback only), after a player
+# that may have been killed before its script could take the pin away. The
+# pin is profile_standard: only that goes back to auto. Any other level is
+# not ours and stays (a forced high -> auto switch hard-reset the 705 G5).
+# shellcheck disable=SC2329  # called by name, as run_app's CLEANUP
+gpu_release() {
+    [ "${FOYER_GPU_PERF:-session}" = playback ] || return 0
+    for _f in /sys/class/drm/card*/device/power_dpm_force_performance_level; do
+        [ -w "$_f" ] && [ "$(cat "$_f" 2>/dev/null)" = profile_standard ] && echo auto > "$_f" 2>/dev/null
+    done
+    return 0
+}
 
 # After jellyfin-desktop. Safety net: if the player is killed before its mpv
 # scripts can reset, the TV would stay at 24 Hz (Foyer capped to 24 fps) and,
-# in playback mode, the GPU clock pinned. The pin is profile_standard: only
-# that goes back to auto. Any other level is not ours and stays (a forced
-# high -> auto switch hard-reset the 705 G5).
+# in playback mode, the GPU clock pinned.
 # shellcheck disable=SC2329  # called by name, as run_app's CLEANUP
 jellyfin_reset() {
-    [ "${FOYER_REFRESH_SWITCH:-yes}" = yes ] && gamescopectl debug_set_fps_limit 0 >/dev/null 2>&1
-    if [ "${FOYER_GPU_PERF:-session}" = playback ]; then
-        for _f in /sys/class/drm/card*/device/power_dpm_force_performance_level; do
-            [ -w "$_f" ] && [ "$(cat "$_f" 2>/dev/null)" = profile_standard ] && echo auto > "$_f" 2>/dev/null
-        done
+    if [ "${FOYER_REFRESH_SWITCH:-yes}" = yes ]; then
+        gsctl debug_set_fps_limit 0 || echo "foyer-app: could not reset the refresh rate (gamescopectl debug_set_fps_limit 0)" >&2
     fi
+    gpu_release
 }
 
 # App id: from a legacy symlink name (htpc-jellyfin -> jellyfin), else first arg
@@ -154,21 +193,22 @@ jellyfin)
     URL=$(read_url jellyfin)
     [ -n "$URL" ] || die "no jellyfin-desktop and no $HTPC_CONF/jellyfin.url"
     have chromium || die "command not found: chromium"
-    run_sdr chromium $CHROMIUM_ARGS "$URL"
+    run_sdr "" chromium $CHROMIUM_ARGS "$URL"
     ;;
 youtube|red)
     # Red is our YouTube client (TV mode); fall back to youtube.com/tv in chromium.
     if have red; then
-        run_sdr red --tv "$@"
+        run_sdr "" red --tv "$@"
     fi
     have chromium || die "command not found: red (and no chromium fallback)"
-    run_sdr chromium $CHROMIUM_ARGS --user-agent="$(cat "$HTPC_CONF/smarttv-ua" 2>/dev/null || echo "$SMARTTV_UA")" "https://www.youtube.com/tv"
+    UA=$(first_line "$HTPC_CONF/smarttv-ua")
+    run_sdr "" chromium $CHROMIUM_ARGS --user-agent="${UA:-$SMARTTV_UA}" "https://www.youtube.com/tv"
     ;;
 amazon|twitch)
     URL=$(read_url "$APP")
     [ -n "$URL" ] || die "missing $HTPC_CONF/$APP.url"
     have chromium || die "command not found: chromium"
-    run_sdr chromium $CHROMIUM_ARGS "$URL"
+    run_sdr "" chromium $CHROMIUM_ARGS "$URL"
     ;;
 vacuumtube)
     # VacuumTube (on trial next to Red): an Electron wrapper around
@@ -191,7 +231,13 @@ vacuumtube)
             && mv "$VT_CONF/config.json.new" "$VT_CONF/config.json"
         rm -f "$VT_CONF/config.json.new"
     fi
-    run_sdr electron $NOSANDBOX $VT/app.asar --fullscreen "$@"
+    # The app's path comes first. VacuumTube reads the command line from its
+    # third word on (process.argv.slice(2): Electron leaves the line as it
+    # is) and opens the last word there that is no option as a link at start:
+    # with --no-sandbox in front, that word was the app's own path, on every
+    # start. Chromium takes its switches anywhere on the line (Alpine's
+    # electron wrapper appends its own).
+    run_sdr "" electron $VT/app.asar $NOSANDBOX --fullscreen "$@"
     ;;
 iptv)
     # Live TV: mpv with a channel browser for the remote (iptv.lua).
@@ -217,10 +263,12 @@ iptv)
         # 20 s before mpv comes up with the cached list. At most 8 MiB are
         # taken (the default list has about 400 kB). A failed fetch leaves
         # both files alone: the old list is used and the next start tries
-        # again.
+        # again. http and https only, also where the server sends it on:
+        # iptv.url is meant for a playlist on the web.
         if [ ! -s "$LIST" ] || [ -n "$(find "$LIST" -mmin +720 2>/dev/null)" ] \
             || [ "$(cat "$TV_D/playlist.url" 2>/dev/null)" != "$SRC" ]; then
-            if curl -fsSL --connect-timeout 5 --max-time 20 --max-filesize 8388608 -o "$LIST.new" "$SRC" && grep -q '^#EXTINF' "$LIST.new"; then
+            if curl -fsSL --proto =http,https --proto-redir =http,https --connect-timeout 5 --max-time 20 \
+                --max-filesize 8388608 -o "$LIST.new" "$SRC" && grep -q '^#EXTINF' "$LIST.new"; then
                 mv "$LIST.new" "$LIST" && printf '%s\n' "$SRC" > "$TV_D/playlist.url"
             else
                 rm -f "$LIST.new"
@@ -239,7 +287,8 @@ iptv)
         --script-opts-append="iptv-playlist=$LIST" --script-opts-append="iptv-state=$TV_D/state.json"
     # the cheap scaler for the Renoir APU (its clock part is off by default)
     [ -r $MPV_D/gpu-perf.lua ] && set -- "$@" --script=$MPV_D/gpu-perf.lua
-    run_sdr mpv "$@"
+    # gpu_release: in playback mode, the clock pin of a player that was killed
+    run_sdr gpu_release mpv "$@"
     ;;
 *)
     echo "usage: foyer-app {jellyfin|youtube|vacuumtube|amazon|twitch|iptv}" >&2
