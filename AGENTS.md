@@ -275,8 +275,29 @@ Tests: `tests/test_weather.cpp` (JSON reader, parsers, cache, settings).
   defaults ~80 drops/20 s). Idle cost of the pin, launcher on screen: about
   +2 W package (4.5-6.0 W auto, 6.6-8.7 W pinned). Measured with RAPL
   (`/sys/class/powercap/intel-rapl:0/energy_uj`) + mpv `frame-drop-count`.
-  Untested: the 3832x1600 HDR10/DV HEVC films at 700 MHz (use `high` if
-  they drop).
+  Untested: the 3832x1600 HDR10/DV HEVC films at 700 MHz. If they drop,
+  `high` is not the way out (next item).
+- **`high` decodes wrong frames (2026-12-27).** ffmpeg's VA-API decode of a
+  4K60 VP9 clip (27.6 s of Big Buck Bunny, looped in one decoder session at
+  the real-time rate, every third frame fetched back, hashed and compared
+  with a software decode of the clip). Forced `high`: 305 of 3869, 167 of
+  2764 and 103 of 3869 hashed frames were wrong, in stretches of up to 5.3 s
+  of video. The monitor log (a line every 5 s) has the time per decoder
+  job for the runs with 167 and 103 wrong frames. In the longest wrong
+  stretch of each, the decoder had fallen from 85-90 jobs/s of about 7 ms
+  each to 27-35 jobs/s of 28-37 ms each, for 10 and 15 s. Of their three
+  shorter stretches, one came with a smaller fall (42-46 jobs/s of 20-24
+  ms each) and two with none that the log shows (87-91 jobs/s of about
+  7 ms each). `profile_standard`: 0 of 2764 and 0 of 3869, at 85-95 jobs/s
+  of 9 ms throughout. Order of the runs: high, high, reboot, standard,
+  standard, high. GPU 52-69 °C in all of them. Short runs at `high` were
+  exact: the clip once through at 51-52 frames a second, not held to real
+  time, twice; and its first 600 frames at the real-time rate next to a
+  playing VacuumTube (of that run only the verdict was kept, no log of its
+  conditions). Cause not found. Not checked: the player's own picture at
+  `high` past 10 s, HEVC, another clip. Until it is understood,
+  `GPU_PERF=high` is not for video, and the lines of this file that name
+  `high` as a way out were written before it.
 
 ## Frame pacing: GPU clock, HDR composite, SDR apps (2026-12-17)
 
@@ -310,8 +331,9 @@ Two causes, both since HDR went on (12-05):
 Fixes (foyer-session r20):
 
 - Session-wide GPU clock (previous section).
-- **SDR apps.** `foyer-app` runs the browser-based apps (Red; chromium for
-  YouTube fallback, Amazon, Twitch) through `run_sdr`: `gamescopectl
+- **SDR apps.** `foyer-app` runs the browser-based apps (VacuumTube for
+  YouTube; chromium for Amazon, Twitch and the YouTube fallback) through
+  `run_sdr`: `gamescopectl
   hdr_enabled 0` before, `1` after (the wrapper stays for that: next
   item). The TV re-syncs for a second or two each way and
   gets plain 8-bit SDR instead of SDR re-encoded as 8-bit PQ.
@@ -329,17 +351,21 @@ Fixes (foyer-session r20):
   every status but 0, 143 and 137). Without a close request the app's own
   status passes through. One gap is left: a close that arrives in the
   instant between the wrapper's check and the start of the app is reported
-  as 143, but the app still starts. Proven off the box only:
-  `tests/app-close.sh`.
+  as 143, but the app still starts. Proven off the box:
+  `tests/app-close.sh`. On the box the 143 for a requested close has been
+  seen (2026-12-27: "Driving it" in the YouTube section, below).
 
-Still open: 24/25 fps YouTube at 60 Hz is 3:2 pulldown plus ~5 % of frames
-one refresh late (no refresh switching for browser clients); 4K60 in Red is
-at the CPU limit (below); with `SDR_APPS=no`, or for an HDR app at 60 fps,
-only `GPU_PERF=high` leaves room for the composite.
+Still open: 24/25 fps YouTube at 60 Hz is 3:2 pulldown plus 4.5-8.5 % of
+the frames one refresh off (no refresh switching for browser clients, and
+the frame clock: "GPU path" below); with `SDR_APPS=no`, or for an HDR app
+at 60 fps, only `GPU_PERF=high` leaves room for the composite, and `high`
+decodes wrong frames (GPU clock, above). The table's Red rows are history:
+Red was the YouTube client until 2026-12-27 (next section).
 
 Client facts measured here:
 
-- **Red cannot hardware-decode on Alpine.** qt6-qtwebengine 6.11.1 is built
+- **Red could not hardware-decode on Alpine** (Red: the YouTube client
+  until 2026-12-27). qt6-qtwebengine 6.11.1 is built
   without VA-API (no `VaapiVideoDecoder` string in the library; Chromium
   reports `video_decode: disabled_software`). Red's "hardware video
   decoding" setting only changes flags. Software VP9: 4K24 ~1.6 cores,
@@ -352,29 +378,38 @@ Client facts measured here:
 - Mesa names the iGPU "Radeon Vega 11 Graphics (radeonsi raven)". VP9 and
   HEVC decode in hardware (seen); AV1 not checked, and not expected on this
   GPU generation.
-- Red tells Leanback the X screen size (`tv/h5vcc.js`), so on the 4K session
-  YouTube serves up to 2160p VP9. "Evaluation period ended" in Red's log:
-  the free tier only limits downloads (`license_service.h`).
+- Red told Leanback the X screen size (`tv/h5vcc.js`), so on the 4K session
+  YouTube served it up to 2160p VP9. VacuumTube is offered 2160p as well.
 - chromium kiosk + the Smart-TV UA on `youtube.com/tv`, not signed in:
-  "Sign in to confirm you're not a bot". Guest playback works in Red.
+  "Sign in to confirm you're not a bot". Guest playback worked in Red.
 
 ### YouTube client: hardware decode is required (2026-12-17)
 
 User requirement: software video decoding is not acceptable for the YouTube
-client. Red cannot meet it on Alpine (first bullet above): Qt 6.11.1 has a
+client. Red could not meet it on Alpine (first bullet above): Qt 6.11.1 has a
 `webengine-vaapi` feature, but it needs libva, GBM and Qt's Vulkan support
 at build time and the bundled libvpx, and Alpine's qt6-qtwebengine recipe
-lists `libvpx-dev` and no `libva-dev`. Giving Red VA-API means our own
+lists `libvpx-dev` and no `libva-dev`. Giving Red VA-API meant our own
 qt6-qtwebengine build (Chromium-sized); not attempted.
 
-**VacuumTube is on trial next to Red** (tile `vacuumtube`, YouTube logo;
-Red keeps the `youtube` tile, RED logo). It is an Electron wrapper around
-youtube.com/tv; `foyer-app vacuumtube` runs
-`electron --no-sandbox /usr/lib/vacuumtube/app.asar --fullscreen` through
-`run_sdr`.
+**VacuumTube is the YouTube client (user's decision, 2026-12-27). Red is
+gone**: from the repo its package (`aports/foyer-red`), its logo, the `red`
+branch of `foyer-app` and its place in the build and install lists; from
+the box the package and its data (`/root/.config/ktechpit`,
+`/root/.cache/ktechpit*`, `/var/lib/foyer/share/ktechpit`). A box set up
+before that still has it: `apk del foyer-red`. VacuumTube is an Electron
+wrapper around youtube.com/tv. Foyer's `youtube` tile (YouTube logo, "TV
+mode") runs `foyer-app youtube`:
+`electron /usr/lib/vacuumtube/app.asar --no-sandbox --fullscreen` through
+`run_sdr`, with the switches of "GPU path" below. `foyer-app vacuumtube`,
+the id of the tile it had on trial, starts the same. Where electron or the
+app is missing, `foyer-app youtube` opens youtube.com/tv in chromium with
+the Smart-TV user agent (signed out that ends at the bot check: last client
+fact above).
 
 - Packages: `aports/foyer-vacuumtube` (upstream's plain-JS `app.asar`
-  2.1.1, a default config, the tile; not in build-apks.sh's default set)
+  2.1.1 and a default config; no tile of its own since r2; not in
+  build-apks.sh's default set)
   and `electron`, which Alpine 3.24 does not ship. It comes from the Alpine
   electron maintainer's own repo: `electron@aya` 42.11.18-r0 (Chromium 148;
   106 MB download, 263 MB installed). On the box: the line
@@ -383,7 +418,10 @@ youtube.com/tv; `foyer-app vacuumtube` runs
   `https://ayakael.net/api/packages/forge/alpine/key` (`curl -JO` in
   `/etc/apk/keys`: the file must keep its name, `forge@b2ff...2aad.rsa.pub`).
   Third party, and built for 3.24 only as long as its maintainer keeps that
-  branch. Not in provision.sh / make-image.sh yet.
+  branch. Not in provision.sh / make-image.sh yet: an image or a
+  provisioned box has no VacuumTube, and its `youtube` tile opens the
+  chromium fallback. A third-party repository and its key in every image
+  is the user's decision, still open.
 - Config: `/root/.config/VacuumTube/config.json`, seeded on first start
   from `/usr/lib/vacuumtube/config.default.json` (fullscreen, no
   self-update, SponsorBlock, AV1 hidden so YouTube serves VP9: this GPU has
@@ -394,7 +432,8 @@ youtube.com/tv; `foyer-app vacuumtube` runs
   default reaches an installed box only through the app's settings or an
   edit of its config.json (with the app closed).
 - Measured signed out, 4K TV, HDR session (output SDR while it runs),
-  700 MHz. Decoder in every VacuumTube row: `VaapiVideoDecoder`, VP9.
+  700 MHz, on Chromium's default GPU path (2026-12-17; "GPU path" below).
+  Decoder in every VacuumTube row: `VaapiVideoDecoder`, VP9.
 
   | Big Buck Bunny 60 fps (`aqz-KE-bpKQ`) | On screen | Dropped | Package |
   |---|---|---|---|
@@ -404,28 +443,103 @@ youtube.com/tv; `foyer-app vacuumtube` runs
   | Red, 2160p60 (software, for comparison) | 54-58 fps | 3-9 % | 40 W |
 
   At 2160p60 the GPU's decode engine is busy 80 % of the time (14-15 ms per
-  frame): the limit moved from the CPU to the decoder.
-- Open. All of it was seen signed out; nothing is tested signed in (the
-  user signs in with the TV code):
+  frame). That alone is not the limit: on Vulkan (next item) the decoder
+  is as busy, and 0.2-2.2 % of the frames are dropped.
+- **GPU path: Vulkan (2026-12-27, foyer-session r26).** The table above is
+  Chromium's default under X11, ANGLE on OpenGL. There a hardware decoded
+  4K60 stream costs about three jobs per frame on the 3D engine and two
+  more in Xwayland (0.34 s + 0.31 s of GPU time per second at 700 MHz), and
+  the frames wait for each other. `foyer-app` starts VacuumTube with
+  `--use-angle=vulkan
+  --enable-features=Vulkan,DefaultANGLEVulkan,VulkanFromANGLE,VaapiIgnoreDriverChecks`
+  in `ELECTRON_USER_FLAGS` (Alpine's electron launcher puts that last on
+  the line; VacuumTube adds its own features to the list): one job per
+  frame (0.13 s/s) and none in Xwayland, the picture goes to gamescope
+  through its Vulkan layer. Without `VaapiIgnoreDriverChecks` Chromium on
+  Vulkan decodes in software on every GPU that is not Intel's
+  (`media/mojo/services/gpu_mojo_media_client_linux.cc` in Chromium 148;
+  seen: `VpxVideoDecoder`). `FOYER_VACUUMTUBE_FLAGS` in an env.d file
+  replaces the switches; set and empty, it gives Chromium's default back.
+  Seen on electron's command line and in DevTools' GPU data
+  (`ANGLE_VULKAN`, `GaneshVulkan`, `VaapiVideoDecoder`). Signed in, 4K TV,
+  output SDR, 700 MHz, every start from the tile, 60 s windows:
+
+  | Big Buck Bunny 2160p60 VP9 | Dropped | Per minute | Package |
+  |---|---|---|---|
+  | OpenGL, the default (4 windows, 2 starts) | 5.7-10.9 % | 205-393 | 22 W |
+  | Vulkan, the shipped switches: 11 of 17 starts (16 windows) | 0.17-0.31 % | 6-11 | 16 W |
+  | the same: the other 6 starts (9 windows) | 1.1-2.2 % | 39-78 | 16 W |
+  | Vulkan without `VaapiIgnoreDriverChecks` (software) | 1.6-1.7 % | 58-60 | 28 W |
+  | OpenGL, `--disable-features=VideoDecodeBatching` | 18 % | 660-670 | 20 W |
+  | `--use-angle=gl-egl` (decodes in software) | 18 % | 650-670 | 39 W |
+  | Vulkan, `--disable-frame-rate-limit` | 4 pictures a second on screen | | 14 W |
+
+  Dropped: the video element's count, read through the test's DevTools
+  port. The two rows of the shipped switches count the frames held for
+  more than one refresh instead, which every window has: in the nine
+  windows that have both, the two counts are within two frames of each
+  other. The port was on in every other row and in the 24 fps windows. A
+  24 fps film (CHARGE, 3840x1608 VP9, 45 s windows): no frame dropped on
+  either path; frames one refresh off their 3:2 slot 13-14 % on OpenGL,
+  4.5-8.5 % on Vulkan; 15 W and 13-14 W.
+
+  What is left is the frame clock. Under X11 Chromium gets no vsync signal
+  and runs its compositor from the refresh rate the X server reports.
+  gamescope's Xwayland reports a CVT mode of 59.981 Hz
+  (`scripts/debug/xrr-rate.py`), and the TV link runs at 60.111 Hz: page
+  flips against the kernel's clock, which chrony keeps on NTP time
+  (uncorrected it would be 28 ppm slow). So the mode's 594 MHz clock is
+  about 0.18 % fast, like the TSC (the kernel marks it unstable at boot:
+  0.177 % against HPET). The video follows the HDMI audio clock and with it
+  the display. The compositor falls one frame behind every 7.7 s: 7.8
+  frames a minute, the "6-11" row, where the late frames come one or two
+  at a time. In the windows of the row under it they come one to five at a
+  time and in bursts of 6 to 18 within 2-5 s, three to six bursts a
+  window; one window has 31 over 8 s in a row. A start has one rate or the
+  other in all its windows (four starts had two to five windows), and the
+  decoder's and the 3D engine's jobs take the same time in both (medians
+  11.8-11.9 ms and 2.1-2.2 ms). Neither the test's DevTools port nor its
+  seek through the player API nor the part of the film decides which rate
+  a start gets: both were seen with and without the port, with and without
+  the seek, and on the same part of the film. Of the 17 starts (12 of them
+  one run later that evening: one window each, account and output mode not
+  read again), the 6 without the port (the installed state) gave the low
+  rate three times and the higher one three times, the 11 with it eight
+  times and three times; with the seek it was four and three, without it
+  seven and three; three starts with the same steps, whose windows ended
+  at the same second of the film, gave 0.19, 0.17 and 2.07 %. What does
+  decide it is not known, and 17 starts cannot show whether one of the
+  three shifts the odds. At 24 fps the same drift is what moves frames off
+  their slot. Not tried: VacuumTube as a native Wayland client (frame
+  callbacks are the real vblank; gamescope would have to run with
+  `--expose-wayland`), and a rate from Xwayland that is not below the
+  display's.
+
+  The UI on Vulkan looked right in six screenshots (home feed, side menu,
+  settings, the player with its controls, full-screen video): the
+  corruption that `foyer-app` records for QtWebEngine on Vulkan did not
+  show.
+- Open. The list is from the signed-out trial of 2026-12-17; the runs of
+  2026-12-27 were signed in, on the user's account:
   - Two of three videos (`3E-T_lx4YBU`, `R6MlUcmOul8`) ended in
     VacuumTube's dialog "This video couldn't be decoded. Movies aren't
     supported in VacuumTube due to encryption. If this happens on other
     videos, try logging in or switching accounts." Big Buck Bunny played
-    before and after.
+    before and after. Signed in the dialog did not come up (two videos,
+    about twenty starts); the two refused ones were not tried again.
   - Quality "auto" stayed at 720p for the 60 fps clip (1440p on a later
     load) although the player listed 2160p as optimal; 2160p was set
-    through the player API (`setPlaybackQualityRange`).
-  - No 24/30 fps video was measured (both refused, above).
+    through the player API (`setPlaybackQualityRange`). Signed in, with
+    2160p stored as the player's quality (`yt-player-quality`), the clip
+    came up at 2160p60 on every start.
+  - No 30 fps video is measured; a 24 fps one is ("GPU path", above).
   - The air mouse inside VacuumTube.
-  - The launch deep link. VacuumTube 2.1.1 takes the last positional
-    argument as the link to open at start (`src/index.js`), and with
-    `electron --no-sandbox APP --fullscreen` its argument list may begin at
-    the app path, so that the path itself is handed to YouTube's page as
-    the link on every start as root. Read by the reviewer of 2026-12-18
-    from the app's code, not verified on the box: read
-    `window.h5vcc.runtime.initialDeepLink` in DevTools, and rule it out as
-    a cause of the "couldn't be decoded" dialogs. `tests/vacuumtube.sh`
-    pins the current order of the arguments.
+  - The launch deep link: settled. VacuumTube 2.1.1 takes the last
+    positional argument, counted from the line's third word, as the link
+    to open at start (`src/index.js`). Since r25 the app's path comes
+    first on electron's line, and on the box a start from the tile has
+    `window.h5vcc.runtime.initialDeepLink` = null (2026-12-27, r26).
+    `tests/vacuumtube.sh` pins the order of the arguments.
   - **Security, deferred to later work (user's decision, 2026-12-18).**
     VacuumTube runs YouTube's page with `contextIsolation: false` and
     `sandbox: false` (`src/index.js` 356-360; the preload also runs in
@@ -436,16 +550,19 @@ youtube.com/tv; `foyer-app vacuumtube` runs
 - First start shows YouTube's sign-in code screen; "More options" has
   "Watch as guest".
 - Driving it: a second instance forwards a deep link to the running one
-  (`electron --no-sandbox /usr/lib/vacuumtube/app.asar --deeplink URL` with
+  (`electron /usr/lib/vacuumtube/app.asar --no-sandbox --deeplink URL` with
   the first one's environment); setting `location` or `?v=` is dropped.
   DevTools: `export ELECTRON_USER_FLAGS="--remote-debugging-port=9224"` in
-  an env.d file. A SIGTERM to the group ends electron with exit 133
+  an env.d file (`foyer-app` puts its GPU switches in front of it). A
+  SIGTERM to the group ends electron with exit 133
   (SIGTRAP; seen once) and mpv with 4 (leaving Live TV with Back gives 0).
   Up to r23 Foyer showed "VacuumTube crashed (signal 5)" or "Live TV exited
   with error 4" for that, also when the close came from Foyer's own menu:
   it takes only exit status 0, 143 and 137 as a normal end (`report_exit`
   in `foyer/src/core/app.cpp`). From r24 the wrapper reports 143 for a
-  requested close (App wrapper, above); not yet seen on the box.
+  requested close (App wrapper, above): seen on the box on 2026-12-27 for
+  VacuumTube, Live TV and Twitch (`exited with 143`, no toast). The closes
+  were the test's SIGTERM to the group, none from Foyer's own menu.
 - Other candidates and sources: `plans/youtube-clients.md`.
 
 ### Hard reset on a forced DPM switch (2026-12-17)
@@ -494,15 +611,16 @@ GAMESCOPE_WAYLAND_DISPLAY=gamescope-0`.
   `foyer.log` (the app's log file is named after the title:
   `apps/live-tv.log`).
 - `cdp.py info|media|frames N|gpuinfo|eval JS|nav URL`: DevTools for the
-  QtWebEngine apps (Red, jellyfin-desktop) after
+  QtWebEngine app (jellyfin-desktop) after
   `echo 'export QTWEBENGINE_REMOTE_DEBUGGING=127.0.0.1:9222' > /etc/foyer/env.d/90-debug`
   and a relaunch from Foyer (delete the file afterwards); chromium/Electron
   take `--remote-debugging-port=N` (`CDP_PORT=N cdp.py ...`).
 - `xwins.py`: the session's X windows (size, depth, mapped, class).
-- Open a video in the running Red: `red --tv URL` with the environment of
-  the running `red` (`/proc/PID/environ`). YouTube may show its account
-  chooser first. "Watch as guest" keeps test clips out of the watch
-  history, but Red then starts as guest until a profile is picked again.
+- `xrr-rate.py`: the refresh rate the X server reports to its clients (what
+  Chromium's frame clock runs from).
+- Open a video in the running VacuumTube: its deep link ("Driving it" in
+  the YouTube section). A clip played in the user's profile lands in the
+  watch history and gets a resume point: say so in the report.
 - Close an app the way Foyer does: `kill -TERM -PGID`, PGID = the pid in
   `Launched '...' (pid N` (busybox `kill` takes no `--`).
 - `wpctl set-mute @DEFAULT_SINK@ 1` for quiet tests: it survives a reboot,
@@ -510,7 +628,9 @@ GAMESCOPE_WAYLAND_DISPLAY=gamescope-0`.
 - `scripts/build-apks.sh` fails at signing (`mktemp`) when `TMPDIR` points
   outside the sandbox: `env -u TMPDIR scripts/build-apks.sh PKG`. Same for
   `scripts/build-debs.sh`, which then fails in `dpkg-deb` and leaves an
-  empty .deb behind.
+  empty .deb behind. With `TMP` or `TEMP` set that way, foyer's own tests
+  fail in the package's `check()` (`temp_directory_path`): `env -u TMPDIR
+  -u TMP -u TEMP scripts/build-apks.sh foyer`.
 
 ## Live TV (IPTV; foyer-session r24)
 
