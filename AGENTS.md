@@ -25,8 +25,8 @@ hardware search: we kept upgrading until a board met the display requirements
 as spares (profiles stay in the repo for reference):
 - **ideapad 120S** (N3350) — first attempt; HDMI-only, no HDR.
 - **Geobook 240** (N5030/UHD 605, HDMI 1.4, no HDR) — still short of the
-  requirements — profile `geobook-240.sh`, was
-  `192.168.1.123` (`htpc`/`streamyboi`).
+  requirements — profile `geobook-240.sh`, was `192.168.1.123`
+  (`htpc`/`streamyboi`).
 - **EliteDesk 705 G5** — 4× DP 1.4, the first board that met them. Even then
   the display requirements weren't fully met until the DP→HDMI **adapter** was
   swapped for a real DP 1.4 one (see the resolved HDR section below).
@@ -55,6 +55,18 @@ scripts/test.sh                             # tests/*.sh in the Alpine sandbox (
   a `skip` line counts as failed.
 - Release on a `v*` tag: CI builds APKs + images per profile, QEMU boot test,
   GitHub release assets. `foyer-update` pulls from releases.
+- `foyer` has a CI of its own (`foyer/.github/workflows/ci.yml`, on a push
+  to its `main` and on pull requests): an Alpine job with
+  `-DFOYER_WERROR=ON` (`-Wall -Wextra -Wpedantic -Werror`) and a Debian job
+  without it. The package builds here do not set it either. Read the
+  Alpine job's result after a push to foyer: it was red through nine
+  pushes, from 2026-11-29 to 2026-12-27. Its first error was musl's
+  `ioctl`, which takes the request as an `int` (a read request overflows
+  it, reported under `-Wpedantic`). Behind it sat a wrong string literal:
+  `"\xB0C"` is one hex escape, not a byte and a `C`. The Units labels of
+  Settings → Weather held `C2 0C` and `C2 0F` for `°C` and `°F` in the
+  packages from r12 to r18: two placeholder glyphs each, in an offscreen
+  render. Fixed in r19 (2026-12-28).
 - `out/apks` keeps every build made on a machine (25 of foyer-session by
   2026-12-18). `make-image.sh` and `provision.sh` install one file per
   package, the newest by apk's own order of versions:
@@ -500,10 +512,10 @@ fact above).
   time and in bursts of 6 to 18 within 2-5 s, three to six bursts a
   window; one window has 31 over 8 s in a row. A start has one rate or the
   other in all its windows (four starts had two to five windows, five
-  minutes at most), and the decoder's and the 3D engine's jobs take the
-  same time in both (medians 11.8-11.9 ms and 2.1-2.2 ms). Neither the
-  test's DevTools port nor its seek through the player API nor the part of
-  the film decides which rate a start gets: both were seen with and
+  minutes of windows at most), and the decoder's and the 3D engine's jobs
+  take the same time in both (medians 11.8-11.9 ms and 2.1-2.2 ms). Neither
+  the test's DevTools port nor its seek through the player API nor the part
+  of the film decides which rate a start gets: both were seen with and
   without the port, with and without the seek, and on the same part of the
   film. Of the 17 starts (12 of them one run later that evening: one
   window each, account and output mode not read in that run), the 6
@@ -559,8 +571,9 @@ fact above).
   an env.d file (`foyer-app` puts its GPU switches in front of it). A
   SIGTERM to the group ends electron with exit 133 (SIGTRAP; the status
   seen once, the kernel's `trap int3` line at each of the 17 closes of
-  VacuumTube that `foyer.log` held on 2026-12-27) and mpv with 4 (leaving
-  Live TV with Back gives 0).
+  VacuumTube that `foyer.log` held on the evening of 2026-12-27; the log's
+  stamps are UTC and date them 12-28) and mpv with 4 (leaving Live TV with
+  Back gives 0).
   Up to r23 Foyer showed "VacuumTube crashed (signal 5)" or "Live TV exited
   with error 4" for that, also when the close came from Foyer's own menu:
   it takes only exit status 0, 143 and 137 as a normal end (`report_exit`
