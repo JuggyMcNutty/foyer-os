@@ -2,11 +2,9 @@
 # build-debs.sh — build foyer-os .debs for Debian trixie (glibc) inside the
 # rootless Debian sandbox. Output: out/debs/trixie/*.deb
 #
-#   scripts/build-debs.sh [foyer foyer-session foyer-update foyer-red foyer-jellyfin-desktop]
+#   scripts/build-debs.sh [foyer foyer-session foyer-update foyer-jellyfin-desktop]
 #
-# foyer is built against trixie's own SDL3 packages (shared). Red needs
-# Qt >= 6.11, which trixie lacks (6.8) -> foyer-red is built with the
-# bundled-Qt fallback disabled and skipped unless FOYER_DEB_RED=1.
+# foyer is built against trixie's own SDL3 packages (shared).
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 PKGS="${*:-foyer foyer-session foyer-update foyer-jellyfin-desktop}"

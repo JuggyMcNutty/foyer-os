@@ -10,7 +10,7 @@
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
-ORDER="foyer-sdl3_image foyer foyer-session foyer-update foyer-red foyer-jellyfin-desktop"
+ORDER="foyer-sdl3_image foyer foyer-session foyer-update foyer-jellyfin-desktop"
 PKGS="${*:-$ORDER}"
 
 [ -f "$REPO/foyer/CMakeLists.txt" ] || { echo "build-apks: foyer/ submodule missing (git submodule update --init)" >&2; exit 1; }

@@ -1,5 +1,0 @@
-title = "VacuumTube"
-subtitle = "YouTube TV mode, on trial"
-command = "foyer-app vacuumtube"
-icon = "icons/youtube.svg"
-background = "#1B1B1F"

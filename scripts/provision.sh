@@ -128,7 +128,6 @@ else
 fi
 # Remove pre-packaging leftovers (old /usr/local installs shadow packaged ones)
 rm -f /usr/local/bin/foyer-ctl /usr/local/bin/foyer-app /usr/local/bin/htpc-*
-[ -x /usr/bin/red ] && rm -f /usr/local/bin/red
 [ -x /usr/bin/jellyfin-desktop ] && rm -f /usr/local/bin/jellyfin-desktop
 rm -rf /opt/htpc/launcher
 echo "$HOSTNAME_" > /etc/hostname; hostname "$HOSTNAME_" 2>/dev/null || true

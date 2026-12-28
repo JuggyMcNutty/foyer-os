@@ -13,6 +13,8 @@
 #   4. two builds that apk cannot put in order are an error, not a guess
 #   5. with one build of each package, as in a fresh checkout, the files and
 #      their order are those the file patterns of the two scripts gave before
+#      (less Red's, which left the set on 2026-12-27: a build of it that is
+#      still in the directory is not taken)
 #   6. the text of make-image.sh and provision.sh: apk gets the files that
 #      newest-apk.sh names, and no file pattern
 # Needs apk, as newest-apk.sh does (scripts/test.sh runs the tests where it
@@ -76,15 +78,19 @@ else
     is "the path of the file in the directory is given, as apk takes it" \
         "$(sh "$N" "$T/apks" foyer-session 2>&1)" "$T/apks/foyer-session-3.0.0-r24.apk"
 
-    # FOYER_PKGS is what the two scripts ask for: foyer-red, after --optional,
-    # has no file here
+    # FOYER_PKGS is what the two scripts ask for. Its last part, after
+    # --optional, names packages that are taken only where they were built:
+    # foyer-absent, put behind it here, has no file
     # shellcheck disable=SC2086,SC2154  # FOYER_PKGS comes from lib-profile.sh
     is "one file per package, in the order asked; an optional package without a file is left out" \
-        "$(newest "$T/apks" $FOYER_PKGS)" \
+        "$(newest "$T/apks" $FOYER_PKGS foyer-absent)" \
         "foyer-sdl3_image-3.2.4-r0.apk foyer-3.0.0-r16.apk foyer-session-3.0.0-r24.apk foyer-update-3.0.10-r2.apk foyer-jellyfin-desktop-2.1.0-r0.apk rc=0"
-    got=$(newest "$T/apks" foyer foyer-red foyer-session)
+    got=$(newest "$T/apks" foyer foyer-absent foyer-session)
     is "a package without a file is an error that names it" \
-        "${got##* } $(grep -c "no foyer-red APK in $T/apks" "$T/err")" "rc=1 1"
+        "${got##* } $(grep -c "no foyer-absent APK in $T/apks" "$T/err")" "rc=1 1"
+    # Red (foyer-red) was the YouTube client until 2026-12-27: no image and no
+    # provisioned box gets it any more
+    is "the packages asked for do not include Red" "$(echo " $FOYER_PKGS " | grep -c ' foyer-red ')" "0"
     mkdir "$T/empty"
     is "an empty directory: nothing for optional packages" "$(newest "$T/empty" --optional foyer foyer-session)" "rc=0"
     is "an empty directory: an error for a package that is needed" \
@@ -105,16 +111,21 @@ else
         files "$T/$d" foyer-sdl3_image-3.4.8-r0 foyer-sdl3_image-dev-3.4.8-r0 foyer-3.0.0-r16 \
             foyer-session-3.0.0-r24 foyer-update-3.0.0-r1 foyer-vacuumtube-2.1.1-r1
     done
+    # foyer-red: out/apks keeps what was built while Red was in the set. That
+    # file is no longer asked for, so it is not among the ones to install.
     files "$T/one" foyer-red-10.4.0-r0 foyer-jellyfin-desktop-2.1.0_pre2-r3
     for d in one four; do
         S=$T/$d
         # shellcheck disable=SC2046,SC2012,SC2086
         before=$(echo "$S"/foyer-sdl3_image-[0-9]*.apk "$S"/foyer-[0-9]*.apk "$S"/foyer-session-*.apk "$S"/foyer-update-*.apk \
-            $(ls "$S"/foyer-red-*.apk "$S"/foyer-jellyfin-desktop-*.apk 2>/dev/null))
+            $(ls "$S"/foyer-jellyfin-desktop-*.apk 2>/dev/null))
         # shellcheck disable=SC2086
         is "one build of each package ($(echo $before | wc -w) files): the same files, in the same order, as the patterns gave" \
             "$(sh "$N" "$S" $FOYER_PKGS 2>&1 | tr '\n' ' ')" "$before "
     done
+    # shellcheck disable=SC2086
+    is "a Red package left in the directory by an earlier build is not taken" \
+        "$(sh "$N" "$T/one" $FOYER_PKGS 2>&1 | grep -c 'foyer-red')" "0"
 fi
 
 # The two users, by their text: the package files go to apk as newest-apk.sh

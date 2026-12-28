@@ -1,5 +1,7 @@
 # YouTube TV-style clients for foyer-os: what to trial after Red
 
+**Outcome (2026-12-27):** VacuumTube, number 1 below, is the YouTube client: Foyer's `youtube` tile starts it, with Chromium on Vulkan (`AGENTS.md`, "GPU path"). Red is removed from the repo and from the box, by the user's decision. Everything below is the research as it was written on 2026-12-17 and 2026-12-18: where it calls Red the client or VacuumTube a trial, read it as history. Of the risks in (c), number 2 is settled on this box (Electron 42 decodes VP9 in hardware: `VaapiVideoDecoder`), number 7 too (2160p is offered and plays), and number 11 did not show on Electron's Vulkan path (player overlay, home feed and side menu looked clean in screenshots). Section (d) is as open as it was.
+
 Research only, 2026-12-17. I changed nothing in the repo and ran nothing on the box. Each claim was checked against the cited source today unless it is marked unverified. Facts marked "measured on the box" come from today's uncommitted `AGENTS.md` in the working tree, which is not my work.
 
 ## Headline

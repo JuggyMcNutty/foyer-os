@@ -21,21 +21,25 @@
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 setsid -w true 2>/dev/null || { echo "skip  no setsid -w here"; exit 0; }
-if command -v red >/dev/null 2>&1 || command -v gamescopectl >/dev/null 2>&1; then
-    echo "skip  a real red or gamescopectl is installed here"; exit 0
+if command -v electron >/dev/null 2>&1 || command -v gamescopectl >/dev/null 2>&1; then
+    echo "skip  a real electron or gamescopectl is installed here"; exit 0
 fi
 T=$(mktemp -d) || exit 1
 trap 'rm -rf "$T"' EXIT
-mkdir -p "$T/conf" "$T/bin" "$T/out"
-cp "$ROOT/session/bin/foyer-app" "$T/bin/foyer-app"
-# "red" is what `foyer-app youtube` starts. Exits with $STUB_EXIT, or runs until
+mkdir -p "$T/conf" "$T/bin" "$T/out" "$T/vt" "$T/xdg"
+# `foyer-app youtube` starts electron with VacuumTube's app.asar: the package
+# directory /usr/lib/vacuumtube is $T/vt for this copy of foyer-app
+sed "s|/usr/lib/vacuumtube|$T/vt|g" "$ROOT/session/bin/foyer-app" > "$T/bin/foyer-app"
+grep -q "$T/vt" "$T/bin/foyer-app" || { echo "FAIL  setup: no VacuumTube path found in foyer-app"; exit 1; }
+: > "$T/vt/app.asar"
+# The stand-in electron. Exits with $STUB_EXIT, or runs until
 # SIGTERM and then dies with 133 (what electron does). It gives up by itself
 # after 15 s (exit 99), so a wrapper that never closes it cannot hang the test.
 # Its process group goes to a file, for the test to send the close request to
 # (from /proc: busybox ps has no -p). When it ends, in whichever of these ways,
 # it first writes "app-end" into the log of gamescopectl's calls: the order of
 # the lines then tells what was called before the app ended and what after it.
-cat > "$T/bin/red" <<'EOF'
+cat > "$T/bin/electron" <<'EOF'
 #!/bin/sh
 end() { echo app-end >> "$STUB_DIR/gamescopectl.log"; exit "$1"; }
 trap 'end 133' TERM
@@ -45,7 +49,7 @@ i=0; while [ $i -lt 150 ]; do sleep 0.1; i=$((i + 1)); done
 end 99
 EOF
 # the player `foyer-app jellyfin` starts: the same stand-in
-cp "$T/bin/red" "$T/bin/jellyfin-desktop"
+cp "$T/bin/electron" "$T/bin/jellyfin-desktop"
 # gamescope's control tool: logs the call when it is done. Switching HDR back on
 # and resetting the refresh rate take a moment, as they do on the TV; with
 # $STUB_SLOW_OFF so does switching HDR off, and the test is told when it began.
@@ -60,7 +64,7 @@ fi
 case "$1 $2" in "hdr_enabled 1"|"debug_set_fps_limit 0") sleep 1 ;; esac
 echo "$*" >> "$STUB_DIR/gamescopectl.log"
 EOF
-chmod +x "$T/bin/red" "$T/bin/jellyfin-desktop" "$T/bin/gamescopectl"
+chmod +x "$T/bin/electron" "$T/bin/jellyfin-desktop" "$T/bin/gamescopectl"
 
 fail=0
 ok() { echo "ok    $1"; }
@@ -80,6 +84,7 @@ run() {      # HDR(0|1) CLOSE(none|once|twice|early) [STUB_EXIT] -> $status, $T/
     status=none
     slow=; [ "$2" = early ] && slow=1
     STUB_DIR="$T/out" STUB_EXIT="${3:-}" STUB_SLOW_OFF="$slow" STUB_HANG="$HANG" PATH="$T/bin:$PATH" FOYER_CONF="$T/conf" \
+        XDG_CONFIG_HOME="$T/xdg" \
         FOYER_HDR="$1" FOYER_SDR_APPS="$SDR_APPS" FOYER_REFRESH_SWITCH=yes FOYER_GPU_PERF=session \
         FOYER_RENDER_WIDTH=1920 setsid -w sh "$T/bin/foyer-app" "$APP" >/dev/null 2>"$T/out/err" &
     pid=$!

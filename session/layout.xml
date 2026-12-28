@@ -13,8 +13,8 @@
         <entry title="YouTube">
             <command>foyer-app youtube</command>
             <card>
-                <icon>assets/icons/red.svg</icon>
-                <background>#211F23</background>
+                <icon>assets/icons/youtube.svg</icon>
+                <background>#1B1B1F</background>
             </card>
         </entry>
 

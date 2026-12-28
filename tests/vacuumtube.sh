@@ -1,5 +1,6 @@
 #!/bin/sh
-# Regression test for `foyer-app vacuumtube` (the YouTube client on trial):
+# Regression test for `foyer-app youtube`: VacuumTube, the YouTube client
+# (`foyer-app vacuumtube`, the id of its trial tile, starts the same):
 #   1. the first start copies our default settings to VacuumTube's config; later
 #      starts leave that file alone (it is the user's from then on); a copy
 #      that fails leaves no part of a config behind, the app starts anyway
@@ -14,12 +15,18 @@
 #   5. the default settings themselves: a file in strict JSON, as the app's own
 #      parser asks for, with exactly our keys and values (one of them turns off
 #      the discovery by phones that cast)
+#   6. Chromium's switches for the GPU path (Vulkan, hardware decode on it)
+#      reach Alpine's electron launcher in ELECTRON_USER_FLAGS, in front of
+#      what an env.d file put there; FOYER_VACUUMTUBE_FLAGS replaces them, and
+#      set but empty leaves them out
+#   7. `foyer-app youtube` starts the same app; where the app is not installed
+#      it opens youtube.com/tv in chromium, and says so when there is neither
 # Runs copies of foyer-app with a stand-in electron: no device needed. The
 # default settings are read with mpv's JSON parser.
 #   sh tests/vacuumtube.sh
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-for t in electron gamescopectl; do
+for t in electron gamescopectl chromium; do
     if command -v $t >/dev/null 2>&1 || [ -x /usr/local/bin/$t ] || [ -x /usr/local/sbin/$t ]; then
         echo "skip  a real $t is installed here"; exit 0
     fi
@@ -38,7 +45,7 @@ lines() { if [ -e "$1" ]; then n=$(wc -l < "$1"); echo $((n)); else echo 0; fi; 
 # The package directory /usr/lib/vacuumtube is $T/vt for one copy of foyer-app
 # and $T/novt, which has no app.asar, for a second one (the copies keep their
 # name: foyer-app takes the app from a name like foyer-NAME).
-mkdir -p "$T/bin" "$T/tools" "$T/none" "$T/conf" "$T/stub" "$T/vt" "$T/novt"
+mkdir -p "$T/bin" "$T/tools" "$T/none" "$T/web" "$T/conf" "$T/stub" "$T/vt" "$T/novt"
 sed "s|/usr/lib/vacuumtube|$T/vt|g" "$ROOT/session/bin/foyer-app" > "$T/bin/foyer-app"
 grep -q "$T/vt" "$T/bin/foyer-app" || { echo "FAIL  setup: no VacuumTube path found in foyer-app"; exit 1; }
 sed "s|/usr/lib/vacuumtube|$T/novt|g" "$ROOT/session/bin/foyer-app" > "$T/novt/foyer-app"
@@ -46,28 +53,55 @@ DEFAULTS=$ROOT/aports/foyer-vacuumtube/config.default.json
 : > "$T/vt/app.asar"
 cp "$DEFAULTS" "$T/vt/config.default.json"
 cp "$DEFAULTS" "$T/novt/config.default.json"
-# electron and gamescope's control tool: log the call; electron ends with $STUB_EXIT
+# electron and gamescope's control tool: log the call; electron ends with
+# $STUB_EXIT. It also logs ELECTRON_USER_FLAGS: Alpine's electron launcher (a
+# shell script) puts that variable's words at the end of the real program's
+# command line.
 cat > "$T/tools/electron" <<'EOF'
 #!/bin/sh
 echo "$*" >> "$STUB_DIR/electron.log"
+echo "${ELECTRON_USER_FLAGS-(unset)}" >> "$STUB_DIR/electron.flags"
 exit "${STUB_EXIT:-0}"
+EOF
+# chromium, for a box without the app: logs the call
+cat > "$T/web/chromium" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$STUB_DIR/chromium.log"
 EOF
 cat > "$T/tools/gamescopectl" <<'EOF'
 #!/bin/sh
 echo "$*" >> "$STUB_DIR/gamescopectl.log"
 EOF
-chmod +x "$T/tools/electron" "$T/tools/gamescopectl"
+chmod +x "$T/tools/electron" "$T/tools/gamescopectl" "$T/web/chromium"
 
 CONF=$T/xdg/VacuumTube/config.json
-HDR=0; EXIT=0; TOOLS=$T/tools; XDG=$T/xdg
-app() {      # [FOYER_APP_COPY [ARGUMENT...]] -> $status, $T/err; $HDR, $EXIT, $TOOLS and $XDG as set
+HDR=0; EXIT=0; TOOLS=$T/tools; XDG=$T/xdg; ID=vacuumtube
+# app [FOYER_APP_COPY [ARGUMENT...]] -> $status, $T/err; $HDR, $EXIT, $TOOLS, $XDG and $ID as
+# set. $GPU, when set (also empty), is FOYER_VACUUMTUBE_FLAGS and $USERFLAGS,
+# when set, is ELECTRON_USER_FLAGS: both reach foyer-app only through an env.d
+# file of its config directory, written here for the call (the first as a
+# plain assignment, the second with export; neither value holds a quote).
+# Without them there is no such file.
+app() {
     copy=${1:-$T/bin/foyer-app}
     [ $# -gt 0 ] && shift
-    STUB_DIR="$T/stub" STUB_EXIT="$EXIT" PATH="$TOOLS:$PATH" FOYER_CONF="$T/conf" XDG_CONFIG_HOME="$XDG" \
-        FOYER_HDR="$HDR" sh "$copy" vacuumtube "$@" > /dev/null 2> "$T/err"
+    rm -f "$T/conf/env.d/50-test"
+    if [ -n "${GPU+set}${USERFLAGS+set}" ]; then
+        mkdir -p "$T/conf/env.d"
+        {
+            [ -z "${GPU+set}" ] || printf "FOYER_VACUUMTUBE_FLAGS='%s'\n" "$GPU"
+            [ -z "${USERFLAGS+set}" ] || printf "export ELECTRON_USER_FLAGS='%s'\n" "$USERFLAGS"
+        } > "$T/conf/env.d/50-test"
+    fi
+    (
+        unset FOYER_VACUUMTUBE_FLAGS ELECTRON_USER_FLAGS
+        STUB_DIR="$T/stub" STUB_EXIT="$EXIT" PATH="$TOOLS:$PATH" FOYER_CONF="$T/conf" XDG_CONFIG_HOME="$XDG" \
+            FOYER_HDR="$HDR" sh "$copy" "$ID" "$@" > /dev/null 2> "$T/err"
+    )
     status=$?
 }
 starts() { lines "$T/stub/electron.log"; }
+flags() { sed -n '$p' "$T/stub/electron.flags" 2>/dev/null; }
 hdr_log() { [ -e "$T/stub/gamescopectl.log" ] && tr '\n' ',' < "$T/stub/gamescopectl.log"; }
 # as root (the session, and the test sandbox) electron needs --no-sandbox
 NS=; [ "$(id -u)" = 0 ] && NS="--no-sandbox "
@@ -129,6 +163,49 @@ app "" --deeplink "https://www.youtube.com/watch?v=test"
 is "arguments after the app id reach electron, after --fullscreen" \
     "$status $(sed -n '$p' "$T/stub/electron.log" 2>/dev/null)" \
     "0 $T/vt/app.asar ${NS}--fullscreen --deeplink https://www.youtube.com/watch?v=test"
+
+# ---- the GPU path -------------------------------------------------------------------
+# The switches measured on the Renoir box (AGENTS.md). On Vulkan Chromium
+# decodes in hardware only with VaapiIgnoreDriverChecks, on a GPU that is not
+# Intel's: the four features belong together.
+VK="--use-angle=vulkan --enable-features=Vulkan,DefaultANGLEVulkan,VulkanFromANGLE,VaapiIgnoreDriverChecks"
+app
+is "the launcher gets the switches for the GPU path in ELECTRON_USER_FLAGS" "$status $(flags)" "0 $VK"
+# on the app's own line they would follow --fullscreen, and Alpine's launcher
+# puts its --enable-features after that: ours would be the one that is dropped
+is "the switches are no part of electron's arguments (the app's path, then only its options)" \
+    "$(sed -n '$p' "$T/stub/electron.log")" "$T/vt/app.asar ${NS}--fullscreen"
+USERFLAGS="--remote-debugging-port=9224"; app; unset USERFLAGS
+is "what an env.d file put into ELECTRON_USER_FLAGS stays, after the switches" \
+    "$status $(flags)" "0 $VK --remote-debugging-port=9224"
+GPU="--use-angle=gl"; app; unset GPU
+is "FOYER_VACUUMTUBE_FLAGS replaces the switches" "$status $(flags)" "0 --use-angle=gl"
+GPU=""; app
+is "FOYER_VACUUMTUBE_FLAGS set and empty: no switches, the variable is not set" "$status $(flags)" "0 (unset)"
+USERFLAGS="--remote-debugging-port=9224"; app; unset USERFLAGS GPU
+is "FOYER_VACUUMTUBE_FLAGS empty leaves an env.d file's ELECTRON_USER_FLAGS as it is" \
+    "$status $(flags)" "0 --remote-debugging-port=9224"
+
+# ---- foyer-app youtube ---------------------------------------------------------------
+n=$(starts)
+ID=youtube; app
+is "foyer-app youtube starts the same app, with the same switches" \
+    "$status $(( $(starts) - n )) $(sed -n '$p' "$T/stub/electron.log") | $(flags)" \
+    "0 1 $T/vt/app.asar ${NS}--fullscreen | $VK"
+# a box without the app (no electron, or no app.asar): youtube.com/tv in chromium
+n=$(starts)
+TOOLS=$T/web; app; TOOLS=$T/tools
+is "foyer-app youtube without electron: chromium opens youtube.com/tv, as a TV" \
+    "$status $(( $(starts) - n )) $(lines "$T/stub/chromium.log") $(grep -c -- '--user-agent=.*SMART-TV.* https://www.youtube.com/tv$' "$T/stub/chromium.log")" \
+    "0 0 1 1"
+mkdir -p "$T/both"; cp "$T/tools/electron" "$T/web/chromium" "$T/both/"
+TOOLS=$T/both; app "$T/novt/foyer-app"; TOOLS=$T/tools
+is "foyer-app youtube with electron and no app.asar: chromium as well, electron not started" \
+    "$status $(( $(starts) - n )) $(lines "$T/stub/chromium.log")" "0 0 2"
+TOOLS=$T/none; app; TOOLS=$T/tools
+is "foyer-app youtube with neither the app nor chromium: an error that names both" \
+    "$status $(grep -c 'no YouTube client: neither electron with .*app.asar (package foyer-vacuumtube) nor chromium' "$T/err")" "127 1"
+ID=vacuumtube
 
 # ---- the default settings ---------------------------------------------------------
 # VacuumTube reads its config with JSON.parse, discards a file that does not

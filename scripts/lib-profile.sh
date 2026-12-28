@@ -54,4 +54,4 @@ profile_session_conf() {
 # The foyer-os packages an image or a provisioned box gets, as newest-apk.sh
 # takes them: those after --optional only where they were built.
 # shellcheck disable=SC2034  # used by the scripts that source this file
-FOYER_PKGS="foyer-sdl3_image foyer foyer-session foyer-update --optional foyer-jellyfin-desktop foyer-red"
+FOYER_PKGS="foyer-sdl3_image foyer foyer-session foyer-update --optional foyer-jellyfin-desktop"

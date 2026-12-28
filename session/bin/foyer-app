@@ -12,14 +12,14 @@ for _f in "$HTPC_CONF"/env.d/*; do
     [ -r "$_f" ] && . "$_f"
 done
 export PATH="/usr/local/sbin:/usr/local/bin:$PATH"
-# QtWebEngine apps (Red, jellyfin-desktop) on Qt's xcb platform: without
+# QtWebEngine apps (jellyfin-desktop) on Qt's xcb platform: without
 # this, Chromium finds no GBM ("Ozone X11 is not available") and falls back
 # to Vulkan rendering, which corrupts the UI under gamescope (overlapping
 # labels, garbage icons, stale layers; seen on the Renoir 705 G5). EGL is
 # clean. A per-box env.d drop-in can still override it.
 export QT_XCB_GL_INTEGRATION=${QT_XCB_GL_INTEGRATION:-xcb_egl}
-# The session runs as root (for now); Chromium and QtWebEngine (Red,
-# jellyfin-desktop) refuse to start as root unless the sandbox is disabled.
+# The session runs as root (for now); Chromium and QtWebEngine
+# (jellyfin-desktop) refuse to start as root unless the sandbox is disabled.
 # TODO(foyer-os): run apps as an unprivileged user and drop this.
 if [ "$(id -u)" = 0 ]; then
     export QTWEBENGINE_DISABLE_SANDBOX=1
@@ -195,28 +195,28 @@ jellyfin)
     have chromium || die "command not found: chromium"
     run_sdr "" chromium $CHROMIUM_ARGS "$URL"
     ;;
-youtube|red)
-    # Red is our YouTube client (TV mode); fall back to youtube.com/tv in chromium.
-    if have red; then
-        run_sdr "" red --tv "$@"
-    fi
-    have chromium || die "command not found: red (and no chromium fallback)"
-    UA=$(first_line "$HTPC_CONF/smarttv-ua")
-    run_sdr "" chromium $CHROMIUM_ARGS --user-agent="${UA:-$SMARTTV_UA}" "https://www.youtube.com/tv"
-    ;;
 amazon|twitch)
     URL=$(read_url "$APP")
     [ -n "$URL" ] || die "missing $HTPC_CONF/$APP.url"
     have chromium || die "command not found: chromium"
     run_sdr "" chromium $CHROMIUM_ARGS "$URL"
     ;;
-vacuumtube)
-    # VacuumTube (on trial next to Red): an Electron wrapper around
-    # youtube.com/tv with ad blocking, SponsorBlock and a codec filter. The
-    # app is the foyer-vacuumtube package. electron is not in Alpine's 3.24
-    # repos: it comes from the Alpine electron maintainer's apk repo
-    # (AGENTS.md). Unlike Alpine's QtWebEngine it is built with VA-API.
+youtube|vacuumtube)
+    # YouTube is VacuumTube: an Electron wrapper around youtube.com/tv with
+    # ad blocking, SponsorBlock and a codec filter. The app is the
+    # foyer-vacuumtube package. electron is not in Alpine's 3.24 repos: it
+    # comes from the Alpine electron maintainer's apk repo (AGENTS.md).
+    # Unlike Alpine's QtWebEngine it is built with VA-API. "vacuumtube" was
+    # the id of its tile while it was on trial: a tile of a box's own
+    # (apps.d) may still call it.
+    # Where the package is not installed, the "youtube" tile opens
+    # youtube.com/tv in chromium (signed out, YouTube may refuse to play).
     VT=/usr/lib/vacuumtube
+    if [ "$APP" = youtube ] && { ! have electron || [ ! -r $VT/app.asar ]; }; then
+        have chromium || die "no YouTube client: neither electron with $VT/app.asar (package foyer-vacuumtube) nor chromium"
+        UA=$(first_line "$HTPC_CONF/smarttv-ua")
+        run_sdr "" chromium $CHROMIUM_ARGS --user-agent="${UA:-$SMARTTV_UA}" "https://www.youtube.com/tv"
+    fi
     have electron || die "command not found: electron"
     [ -r $VT/app.asar ] || die "missing $VT/app.asar (package foyer-vacuumtube)"
     # First start: our defaults (fullscreen, no self-update, no discovery by
@@ -237,6 +237,26 @@ vacuumtube)
     # with --no-sandbox in front, that word was the app's own path, on every
     # start. Chromium takes its switches anywhere on the line (Alpine's
     # electron wrapper appends its own).
+    #
+    # The GPU path (measured on the Renoir box, 2026-12-27: AGENTS.md).
+    # Chromium's default under X11 is ANGLE on OpenGL. There a hardware
+    # decoded 4K60 stream cost about three jobs per frame on the 3D engine
+    # and two more in Xwayland, and at the session's GPU clock 6-11 % of its
+    # frames were dropped. On Vulkan it is one job per frame and none in
+    # Xwayland (the picture goes to gamescope through its Vulkan layer):
+    # 0.2-2 % dropped, at 16 W instead of 22. VaapiIgnoreDriverChecks:
+    # without it Chromium on Vulkan decodes in software on every GPU that is
+    # not Intel's.
+    # FOYER_VACUUMTUBE_FLAGS (env.d) replaces these switches; set and empty,
+    # it leaves Chromium on its default path. They go into
+    # ELECTRON_USER_FLAGS, which Alpine's electron launcher puts last on the
+    # line, after its own --enable-features: Chromium takes the last one. An
+    # --enable-features that an env.d file has put there comes after ours and
+    # replaces it: such a file states the whole list in
+    # FOYER_VACUUMTUBE_FLAGS instead.
+    VT_GPU="--use-angle=vulkan --enable-features=Vulkan,DefaultANGLEVulkan,VulkanFromANGLE,VaapiIgnoreDriverChecks"
+    [ -z "${FOYER_VACUUMTUBE_FLAGS+set}" ] || VT_GPU=$FOYER_VACUUMTUBE_FLAGS
+    [ -z "$VT_GPU" ] || export ELECTRON_USER_FLAGS="$VT_GPU${ELECTRON_USER_FLAGS:+ $ELECTRON_USER_FLAGS}"
     run_sdr "" electron $VT/app.asar $NOSANDBOX --fullscreen "$@"
     ;;
 iptv)

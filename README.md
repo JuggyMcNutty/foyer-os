@@ -20,7 +20,7 @@ big-picture launcher**, built for a specific device from a **profile**.
 |---|---|
 | `foyer/` | The launcher (git submodule, `JuggyMcNutty/foyer`) |
 | `session/` | `session.sh` (tty1 → PipeWire + gamescope + Foyer), `foyer-ctl` (system control backend), `foyer-app` (app wrappers), `foyer-update`, default URLs |
-| `aports/` | APKBUILDs: `foyer`, `foyer-session`, `foyer-update`, `foyer-sdl3_image`, `foyer-red`, `foyer-jellyfin-desktop`, `foyer-vacuumtube` (on trial, not in the default build set) |
+| `aports/` | APKBUILDs: `foyer`, `foyer-session`, `foyer-update`, `foyer-sdl3_image`, `foyer-jellyfin-desktop`, `foyer-vacuumtube` (the YouTube client; not in the default build set: its `electron` comes from a third-party apk repository, see `AGENTS.md`) |
 | `profiles/` | Device profiles (`elitedesk-705-g5`, `geobook-240`, `ideapad-120s`, `generic-x86_64`, `qemu`) + `base/<distro>.pkgs` logical→package maps |
 | `scripts/` | `alpine-env.sh`, `build-apks.sh`, `make-image.sh`, `provision.sh`, `boot-test.sh` (+ Debian equivalents), `test.sh` |
 | `tests/` | Regression tests for the session scripts; `scripts/test.sh` runs them in the Alpine sandbox (busybox ash, mpv and LuaJIT as on the device) |
