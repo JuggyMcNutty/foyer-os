@@ -76,6 +76,9 @@ chmod +x "$T/tools/electron" "$T/tools/gamescopectl" "$T/web/chromium"
 
 CONF=$T/xdg/VacuumTube/config.json
 HDR=0; EXIT=0; TOOLS=$T/tools; XDG=$T/xdg; ID=vacuumtube
+# The helper's two settings start out unset: a GPU or USERFLAGS in the caller's
+# environment (GPU is also a field of the device profiles) is none of the test's.
+unset GPU USERFLAGS
 # app [FOYER_APP_COPY [ARGUMENT...]] -> $status, $T/err; $HDR, $EXIT, $TOOLS, $XDG and $ID as
 # set. $GPU, when set (also empty), is FOYER_VACUUMTUBE_FLAGS and $USERFLAGS,
 # when set, is ELECTRON_USER_FLAGS: both reach foyer-app only through an env.d
