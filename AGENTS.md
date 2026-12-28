@@ -5,7 +5,7 @@ gamescope + PipeWire + the [Foyer](https://github.com/JuggyMcNutty/foyer)
 big-picture launcher**, built per device from a **profile**. Rootless builds
 (bubblewrap, no podman/docker/root), APKs (or .debs) as GitHub release assets,
 flashable GPT disk images, QEMU boot-tested. See `README.md` for the full
-picture and `PLAN.md` (historical) for the original design.
+picture.
 
 ## Current box (primary)
 
@@ -23,14 +23,17 @@ There is **one box, not a fleet** — each earlier board was an iteration in a
 hardware search: we kept upgrading until a board met the display requirements
 (4K first, then HDR). The old boards are just leftovers of that search, kept
 as spares (profiles stay in the repo for reference):
-- **ideapad 120S** (N3350) — first attempt; HDMI-only, no HDR —
-  `hardwarefacts-ideapad-120s.md`.
+- **ideapad 120S** (N3350) — first attempt; HDMI-only, no HDR.
 - **Geobook 240** (N5030/UHD 605, HDMI 1.4, no HDR) — still short of the
-  requirements — `hardwarefacts.md`, profile `geobook-240.sh`, was
+  requirements — profile `geobook-240.sh`, was
   `192.168.1.123` (`htpc`/`streamyboi`).
 - **EliteDesk 705 G5** — 4× DP 1.4, the first board that met them. Even then
   the display requirements weren't fully met until the DP→HDMI **adapter** was
   swapped for a real DP 1.4 one (see the resolved HDR section below).
+
+The two old boards' fact files (`hardwarefacts-ideapad-120s.md`,
+`hardwarefacts.md`) and the original design (`PLAN.md`) were removed by the
+user on 2026-12-27; git history has them (`git log -- PLAN.md`).
 
 ## Build flow
 
@@ -293,11 +296,11 @@ Tests: `tests/test_weather.cpp` (JSON reader, parsers, cache, settings).
   standard, high. GPU 52-69 °C in all of them. Short runs at `high` were
   exact: the clip once through at 51-52 frames a second, not held to real
   time, twice; and its first 600 frames at the real-time rate next to a
-  playing VacuumTube (of that run only the verdict was kept, no log of its
-  conditions). Cause not found. Not checked: the player's own picture at
-  `high` past 10 s, HEVC, another clip. Until it is understood,
-  `GPU_PERF=high` is not for video, and the lines of this file that name
-  `high` as a way out were written before it.
+  playing VacuumTube (of that run only the verdict was kept: no log shows
+  the level or the playing VacuumTube). Cause not found. Not checked: the
+  player's own picture at `high` past 10 s, HEVC, another clip in a long
+  run. Until it is understood, `GPU_PERF=high` is not for video, and the
+  lines of this file that name `high` as a way out were written before it.
 
 ## Frame pacing: GPU clock, HDR composite, SDR apps (2026-12-17)
 
@@ -476,12 +479,12 @@ fact above).
 
   Dropped: the video element's count, read through the test's DevTools
   port. The two rows of the shipped switches count the frames held for
-  more than one refresh instead, which every window has: in the nine
-  windows that have both, the two counts are within two frames of each
-  other. The port was on in every other row and in the 24 fps windows. A
-  24 fps film (CHARGE, 3840x1608 VP9, 45 s windows): no frame dropped on
-  either path; frames one refresh off their 3:2 slot 13-14 % on OpenGL,
-  4.5-8.5 % on Vulkan; 15 W and 13-14 W.
+  more than one refresh instead, which every window has: in the nine of
+  their windows that have both, the two counts are within two frames of
+  each other. The port was on in every other row and in the 24 fps
+  windows. A 24 fps film (CHARGE, 3840x1608 VP9, 45 s windows): no frame
+  dropped on either path; frames one refresh off their 3:2 slot 13-14 % on
+  OpenGL, 4.5-8.5 % on Vulkan; 15 W and 13-14 W.
 
   What is left is the frame clock. Under X11 Chromium gets no vsync signal
   and runs its compositor from the refresh rate the X server reports.
@@ -496,24 +499,24 @@ fact above).
   at a time. In the windows of the row under it they come one to five at a
   time and in bursts of 6 to 18 within 2-5 s, three to six bursts a
   window; one window has 31 over 8 s in a row. A start has one rate or the
-  other in all its windows (four starts had two to five windows), and the
-  decoder's and the 3D engine's jobs take the same time in both (medians
-  11.8-11.9 ms and 2.1-2.2 ms). Neither the test's DevTools port nor its
-  seek through the player API nor the part of the film decides which rate
-  a start gets: both were seen with and without the port, with and without
-  the seek, and on the same part of the film. Of the 17 starts (12 of them
-  one run later that evening: one window each, account and output mode not
-  read again), the 6 without the port (the installed state) gave the low
-  rate three times and the higher one three times, the 11 with it eight
-  times and three times; with the seek it was four and three, without it
-  seven and three; three starts with the same steps, whose windows ended
-  at the same second of the film, gave 0.19, 0.17 and 2.07 %. What does
-  decide it is not known, and 17 starts cannot show whether one of the
-  three shifts the odds. At 24 fps the same drift is what moves frames off
-  their slot. Not tried: VacuumTube as a native Wayland client (frame
-  callbacks are the real vblank; gamescope would have to run with
-  `--expose-wayland`), and a rate from Xwayland that is not below the
-  display's.
+  other in all its windows (four starts had two to five windows, five
+  minutes at most), and the decoder's and the 3D engine's jobs take the
+  same time in both (medians 11.8-11.9 ms and 2.1-2.2 ms). Neither the
+  test's DevTools port nor its seek through the player API nor the part of
+  the film decides which rate a start gets: both were seen with and
+  without the port, with and without the seek, and on the same part of the
+  film. Of the 17 starts (12 of them one run later that evening: one
+  window each, account and output mode not read in that run), the 6
+  without the port (the installed state) gave the low rate three times and
+  the higher one three times, the 11 with it eight times and three times;
+  with the seek it was four and three, without it seven and three; three
+  starts with the same steps, whose windows ended within a second of each
+  other in the film, gave 0.19, 0.17 and 2.07 %. What does decide it is
+  not known, and 17 starts cannot show whether one of the three shifts the
+  odds. At 24 fps the same drift is what moves frames off their slot. Not
+  tried: VacuumTube as a native Wayland client (frame callbacks are the
+  real vblank; gamescope would have to run with `--expose-wayland`), and a
+  rate from Xwayland that is not below the display's.
 
   The UI on Vulkan looked right in six screenshots (home feed, side menu,
   settings, the player with its controls, full-screen video): the
@@ -554,8 +557,10 @@ fact above).
   the first one's environment); setting `location` or `?v=` is dropped.
   DevTools: `export ELECTRON_USER_FLAGS="--remote-debugging-port=9224"` in
   an env.d file (`foyer-app` puts its GPU switches in front of it). A
-  SIGTERM to the group ends electron with exit 133
-  (SIGTRAP; seen once) and mpv with 4 (leaving Live TV with Back gives 0).
+  SIGTERM to the group ends electron with exit 133 (SIGTRAP; the status
+  seen once, the kernel's `trap int3` line at each of the 17 closes of
+  VacuumTube that `foyer.log` held on 2026-12-27) and mpv with 4 (leaving
+  Live TV with Back gives 0).
   Up to r23 Foyer showed "VacuumTube crashed (signal 5)" or "Live TV exited
   with error 4" for that, also when the close came from Foyer's own menu:
   it takes only exit status 0, 143 and 137 as a normal end (`report_exit`

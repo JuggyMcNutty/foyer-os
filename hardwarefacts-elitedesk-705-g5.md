@@ -4,8 +4,9 @@
 > Verified 2026-11-28 (fresh foyer-os image, first boot from internal NVMe);
 > display link re-measured 2026-12-02.
 >
-> Replaces the GEOMARK Geobook 240 as the primary box (see
-> [hardwarefacts.md](hardwarefacts.md) for the geobook, which moves to spare).
+> Replaces the GEOMARK Geobook 240 as the primary box (the geobook moves to
+> spare; its facts file, `hardwarefacts.md`, was removed from the tree on
+> 2026-12-27 and is in git history).
 
 ## TL;DR
 
