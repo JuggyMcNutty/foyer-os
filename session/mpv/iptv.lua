@@ -7,7 +7,9 @@
 --               highlighted row
 --   Left        group list: Favourites, the playlist's groups, All channels
 --   Right       add the playing channel to Favourites, or remove it
---   Back        close the list; without a list, leave Live TV
+--   Back        from a channel list that was reached through the group list,
+--               back to the group list; else close the list; without a list,
+--               leave Live TV
 --
 -- OK is Enter or the remote's OK, a mouse button (MBTN_LEFT) with the pointer
 -- anywhere on the screen. The remote is an air mouse, its pointer moves with
@@ -329,7 +331,9 @@ local function list_open()
     return mp.get_property_native("user-data/mpv/console/open") == true
 end
 
--- Back: close the open list; without a list, leave Live TV.
+-- Back: close the open list (channel_menu's closed handler then opens the
+-- group list again if that is where it came from); without a list, leave
+-- Live TV.
 local function back()
     if list_open() then input.terminate() else mp.command("quit") end
 end
@@ -364,27 +368,40 @@ local function select_list(t)
     input.select(t)
 end
 
-local function channel_menu()
+local group_menu
+
+-- from_groups: opened by choosing a group. Leaving the list without choosing
+-- a channel then leads back to the group list, whichever key closed it (the
+-- remote's Back arrives as Esc from Foyer, which mpv's console handles).
+local function channel_menu(from_groups)
     local list = groups[cur_group] or {}
     if #list == 0 then
+        -- back to the groups at once: with no list open, Back would leave Live TV
+        if from_groups then group_menu() end
         show(cur_group == FAV and "No favourites yet: press Right on a channel to add it"
                                or (cur_group or "Live TV") .. ": no channels", 5)
         return
     end
     local items = {}
     for n, idx in ipairs(list) do items[n] = star(channels[idx]) .. channels[idx].name end
+    local chosen = false
     select_list({
         prompt = cur_group .. ":",
         items = items,
         default_item = cur_pos > 0 and cur_pos or 1,
         submit = function(n)
+            chosen = true
             cur_pos = n
             tune(list[n])
+        end,
+        -- not from inside this callback: see group_menu
+        closed = function()
+            if from_groups and not chosen then mp.add_timeout(0, group_menu) end
         end,
     })
 end
 
-local function group_menu()
+function group_menu()
     local items, default = {}, 1
     for n, g in ipairs(group_names) do
         items[n] = string.format("%s  (%d)", g, #groups[g])
@@ -404,7 +421,7 @@ local function group_menu()
         -- from inside this callback: right after it mp.input drops the
         -- handler for list events, and would drop the new list's.
         closed = function()
-            if chosen then mp.add_timeout(0, channel_menu) end
+            if chosen then mp.add_timeout(0, function() channel_menu(true) end) end
         end,
     })
 end
@@ -436,9 +453,10 @@ end)
 
 mp.add_forced_key_binding("UP", "iptv-prev", function() step(-1) end)
 mp.add_forced_key_binding("DOWN", "iptv-next", function() step(1) end)
-mp.add_forced_key_binding("ENTER", "iptv-channels", channel_menu)
-mp.add_forced_key_binding("KP_ENTER", "iptv-channels-kp", channel_menu)
-mp.add_forced_key_binding("MBTN_LEFT", "iptv-channels-ok", channel_menu)
+local function open_channels() channel_menu(false) end
+mp.add_forced_key_binding("ENTER", "iptv-channels", open_channels)
+mp.add_forced_key_binding("KP_ENTER", "iptv-channels-kp", open_channels)
+mp.add_forced_key_binding("MBTN_LEFT", "iptv-channels-ok", open_channels)
 mp.add_forced_key_binding("LEFT", "iptv-groups", group_menu)
 mp.add_forced_key_binding("RIGHT", "iptv-favourite", toggle_favourite)
 mp.add_forced_key_binding("ESC", "iptv-quit", function() mp.command("quit") end)

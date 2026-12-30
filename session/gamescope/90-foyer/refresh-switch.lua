@@ -9,9 +9,8 @@
 -- /usr/lib/foyer/mpv/refresh-switch.lua); otherwise gamescope keeps the
 -- highest rate.
 --
--- session.sh exports FOYER_REFRESH_SWITCH (session.conf REFRESH_SWITCH=no
--- turns it off).
-if os.getenv("FOYER_REFRESH_SWITCH") == "yes" then
-    gamescope.convars.drm_allow_dynamic_modes_for_external_display.value = true
-    info("[foyer] refresh-rate switching enabled for external displays")
-end
+-- Always set, also with REFRESH_SWITCH=no in session.conf: foyer-app then
+-- does not load the mpv script, so nothing asks for a switch, and turning the
+-- setting on again (Settings -> Display) needs no new session.
+gamescope.convars.drm_allow_dynamic_modes_for_external_display.value = true
+info("[foyer] refresh-rate switching available for external displays")

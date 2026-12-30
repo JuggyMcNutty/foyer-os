@@ -1,0 +1,30 @@
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -420,6 +420,8 @@
+ #endif
+ 
+     QStringList chromiumFlags;
++    // foyer-os: window.gc for the periodic collection in nativeshell.js
++    chromiumFlags << "--js-flags=--expose-gc";
+ #ifdef Q_OS_LINUX
+     // Disable QtWebEngine's automatic MPRIS registration - we handle it ourselves
+     chromiumFlags << "--disable-features=MediaSessionService,HardwareMediaKeyHandling";
+--- a/native/nativeshell.js
++++ b/native/nativeshell.js
+@@ -245,6 +245,16 @@
+ 
+ jmpInfo.settingsDescriptionsUpdate = [];
+ jmpInfo.settingsUpdate = [];
++
++// foyer-os: every message from the native side (playback position, buffered
++// ranges: many per second) leaves memory behind that V8 does not count, so
++// during playback it sees no reason for a full collection and the web process
++// grows by over 100 MB an hour. Collect every 5 minutes (window.gc:
++// --js-flags=--expose-gc in main.cpp).
++if (typeof window.gc === 'function') {
++    setInterval(() => window.gc({ type: 'major', execution: 'async' }), 5 * 60 * 1000);
++}
++
+ window.apiPromise = createApi();
+ window.initCompleted = new Promise(async (resolve) => {
+     window.api = await window.apiPromise;

@@ -9,6 +9,7 @@
 #   display modes mode/get mode/set WxH@R|native|auto mode/confirm mode/revert native
 #           render/set WxH|native
 #           hdr/get hdr/mode auto|on|off hdr/set NITS [GAMUT%]
+#           switch/get switch/set all|refresh|hdr|off
 #   wifi    status scan connect SSID PSK
 #   bt      status devices scan pair MAC power on|off
 #   net     status
@@ -732,6 +733,36 @@ display:hdr/set)
         k=${kv%%=*}
         if grep -q "^$k=" "$SESSION_CONF"; then sed -i "s/^$k=.*/$kv/" "$SESSION_CONF"
         else echo "$kv" >> "$SESSION_CONF"; fi
+    done
+    echo "OK"
+    ;;
+display:switch/get)
+    # May apps change the TV's mode? REFRESH_SWITCH (refresh rate follows the
+    # video) and SDR_APPS (HDR off for SDR apps) of session.conf as one value.
+    # Read the way session.sh and foyer-app read them.
+    V=$(unset REFRESH_SWITCH SDR_APPS; [ -r "$SESSION_CONF" ] && . "$SESSION_CONF" >/dev/null 2>&1
+        echo "${REFRESH_SWITCH:-yes}/${SDR_APPS:-yes}")
+    case "$V" in
+        no/no) echo "switch=off" ;;
+        no/*) echo "switch=hdr" ;;
+        */no) echo "switch=refresh" ;;
+        *) echo "switch=all" ;;
+    esac
+    ;;
+display:switch/set)
+    # Takes effect at the next app start (foyer-app reads session.conf).
+    case "$1" in
+        all) R=yes; S=yes ;;
+        refresh) R=yes; S=no ;;
+        hdr) R=no; S=yes ;;
+        off) R=no; S=no ;;
+        *) echo "FAIL bad value '$1'"; exit 1 ;;
+    esac
+    [ -f "$SESSION_CONF" ] || { echo "FAIL no session.conf"; exit 1; }
+    for kv in "REFRESH_SWITCH=$R" "SDR_APPS=$S"; do
+        k=${kv%%=*}
+        if grep -q "^$k=" "$SESSION_CONF"; then sed -i "s/^$k=.*/$kv/" "$SESSION_CONF"
+        else echo "$kv" >> "$SESSION_CONF"; fi || { echo "FAIL cannot write session.conf"; exit 1; }
     done
     echo "OK"
     ;;

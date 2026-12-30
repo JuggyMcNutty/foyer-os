@@ -3,7 +3,7 @@
 # app wrappers, default config and the runtime dependency set.
 pkgname=foyer-session
 pkgver=3.0.0
-pkgrel=26
+pkgrel=27
 pkgdesc="foyer-os session: gamescope + PipeWire + Foyer on tty1, foyer-ctl, app wrappers"
 url="https://github.com/JuggyMcNutty/foyer-os"
 arch="noarch"
@@ -58,6 +58,8 @@ package() {
 	# GPU_PERF=yes|high|playback|no (default yes) = amdgpu clock: 700 MHz for
 	# the whole session, full clock, only during mpv playback, or untouched.
 	# REFRESH_SWITCH=yes|no (default yes) = match the TV's refresh rate to video.
+	# (REFRESH_SWITCH and SDR_APPS: Settings > Display > TV mode switching;
+	# read at every app start.)
 	WIDTH=native
 	HEIGHT=
 	RATE=

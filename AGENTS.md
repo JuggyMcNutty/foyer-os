@@ -213,7 +213,9 @@ locations. Data sources, both free and key-less:
   Alerts sort severity-desc (Extreme…Minor), top two shown, danger-tinted for
   Severe/Extreme.
 
-Fetched with curl through Foyer's JobQueue (curl/ca-certificates already ship
+Fetched with curl through Foyer's JobQueue, on its Network lane (foyer r20:
+a worker of its own; before, a lookup that ran into its 12 s timeout held up
+every volume, status and settings command behind it) (curl/ca-certificates already ship
 in foyer-session — no new deps). Last good snapshot cached at
 `/var/lib/foyer/state/foyer/weather.cache` (flat text): the card paints on
 cold boot and survives offline; data older than 3 h shows "Updated Xh ago".
@@ -234,6 +236,20 @@ Tests: `tests/test_weather.cpp` (JSON reader, parsers, cache, settings).
   the default (pkgrel 2). Existing profiles keep their stored value: check
   `/var/lib/foyer/share/jellyfin-desktop/profiles/*/jellyfin-desktop.conf`
   (`"hardwareDecoding"`) or Settings → Video → Hardware Decoding.
+- **Web process growth (2026-12-30; package r4).** Measured on the box
+  during playback, 5 h 48 min after the start: the QtWebEngine renderer had
+  918 MB of anonymous memory (peak RSS 1.5 GB) and grew 2.6-2.9 MB a
+  minute, in malloc'ed memory, not in V8's heap; jellyfin-desktop itself
+  moved by 30 MB in 20 min, without a clear trend. Reproduced in the Alpine
+  sandbox with the same qt6-qtwebengine and a bare page: each QWebChannel
+  signal leaves about 400 B (`positionUpdate`) to 670 B
+  (`bufferedRangesUpdated`), a 4 kB one about 9 kB. It is garbage, not a
+  leak proper: a forced collection keeps the page flat, but V8 does not
+  count that memory and rarely runs one. `foyer-periodic-gc.patch`:
+  `--js-flags=--expose-gc` and a `window.gc` every 5 minutes. **Not yet
+  measured on the box with the patch.** Check: `RssAnon` in
+  `/proc/PID/status` of the largest QtWebEngineProcess, over an hour of
+  playback.
 - Verify in `.../profiles/*/logs/jellyfin-desktop.log`:
   `Using hardware decoding (vaapi)` (no `-copy`), no `desynchronisation`.
 - The `VK_KHR_video_decode_queue` errors are harmless: RADV has no Vulkan
@@ -261,8 +277,13 @@ Tests: `tests/test_weather.cpp` (JSON reader, parsers, cache, settings).
     `debug_set_fps_limit 0` after jellyfin-desktop exits, even after a
     SIGKILL of the player. Without that, the TV would stay at 24 Hz and
     Foyer capped at 24 fps.
-  - `REFRESH_SWITCH=no` in session.conf turns it off (session.sh →
-    `FOYER_REFRESH_SWITCH`).
+  - `REFRESH_SWITCH=no` in session.conf turns it off: Settings → Display →
+    **TV mode switching** (foyer r20, foyer-session r27; `foyer-ctl display
+    switch/get`, `switch/set all|refresh|hdr|off`, which writes this key and
+    `SDR_APPS`). `foyer-app` reads both keys at every app start, so a change
+    needs no session restart; what session.sh exported counts only where
+    session.conf lacks the key. For that the gamescope script sets its
+    convar always. `tests/mode-switch.sh`.
   - Each switch is a modeset: the TV blanks for ~1–2 s when playback
     starts and stops. Measured: 4K24 = 297 MHz pixel clock, and amdgpu then
     runs **12 bpc** (vs 8 at 4K60).
@@ -352,7 +373,8 @@ Fixes (foyer-session r20):
   hdr_enabled 0` before, `1` after (the wrapper stays for that: next
   item). The TV re-syncs for a second or two each way and
   gets plain 8-bit SDR instead of SDR re-encoded as 8-bit PQ.
-  `SDR_APPS=no` in session.conf keeps HDR on (60 fps video is then ~27 fps).
+  `SDR_APPS=no` in session.conf (Settings → Display → TV mode switching)
+  keeps HDR on (60 fps video is then ~27 fps).
   Jellyfin and the launcher stay HDR. Not checked from here (no eyes on the
   TV): how the TV's SDR picture compares with the 303-nit SDR-in-HDR look,
   and that the launcher keeps `HDR_SDR_NITS` after the switch back
@@ -709,7 +731,8 @@ the box has no time zone.
     did nothing (seen in the sandbox).
 - Keys: Up/Down = previous/next channel of the group, OK = channel list,
   Left = group list (Favourites, the groups, All channels), Right =
-  favourite on/off, Back = close the list, or leave Live TV. Bound in mpv:
+  favourite on/off, Back = from a channel list reached through the group
+  list back to the group list, else close the list, or leave Live TV. Bound in mpv:
   the arrows; Enter and `MBTN_LEFT` as OK (the air mouse's OK is a HID
   button, `0x090001`, so a click wherever the pointer is); Esc, Backspace
   and `GO_BACK` (HID AC Back) as Back. The lists are mpv's console

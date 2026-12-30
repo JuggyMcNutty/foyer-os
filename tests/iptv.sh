@@ -294,6 +294,24 @@ else
     is "the channel list is the chosen group's" "$(tuned)" "Echo Sports [Sports 2/2];"
     is "choosing the channel closes the list" "$(probe tuned) $status" "closed 7"
 
+    # Back in a channel list that was reached through the group list leads back
+    # to the group list, and Back there closes it. Esc is what Foyer sends for
+    # the remote's Back. From Alpha News: Left = groups (on News), Down =
+    # Sports, OK = its channels, Back = groups, on Sports: OK opens Sports
+    # again, and Down, OK there tunes Echo Sports.
+    for k in ESC BS GO_BACK; do
+        play "$ALPHA" "wait:1 key:LEFT wait:0.4 key:DOWN wait:0.1 key:ENTER wait:0.4 probe:channels key:$k wait:0.4 probe:groups key:ENTER wait:0.4 key:DOWN wait:0.1 key:ENTER wait:0.4 probe:tuned end"
+        is "$k in a group's channel list goes back to the group list" "$(probe channels) $(probe groups) $(probe tuned) $(tuned) $status" \
+            "open open closed Alpha News [News 1/3];Echo Sports [Sports 2/2]; 7"
+        play "$ALPHA" "wait:1 key:LEFT wait:0.4 key:ENTER wait:0.4 key:$k wait:0.4 probe:groups key:$k wait:0.4 probe:video end"
+        is "$k twice: group list, then the picture; mpv keeps running" "$(probe groups) $(probe video) $status" "open closed 7"
+    done
+    play "$ALPHA" "wait:1 key:ENTER wait:0.4 probe:list key:ESC wait:0.4 probe:video end"
+    is "ESC in a channel list opened with OK closes it, no group list follows" "$(probe list) $(probe video) $status" "open closed 7"
+    # Favourites is empty: the group list stays, or Back would leave Live TV
+    play "$ALPHA" "wait:1 key:LEFT wait:0.4 key:UP wait:0.1 key:ENTER wait:0.4 probe:groups key:ESC wait:0.4 probe:video end"
+    is "choosing an empty group leaves the group list open" "$(probe groups) $(probe video) $status" "open closed 7"
+
     # The list keys (Back, OK) are switched on by a timer, 0.1 s after a list
     # has opened, and that timer is for its own list only. Here a group is
     # chosen as soon as the group list is open, so the group's channel list
@@ -303,14 +321,14 @@ else
     # its own whenever a list opens or closes: that tells the lists apart in
     # the log.
     TRACE=,input=trace
-    play "$ALPHA" "wait:1 key:LEFT await key:ENTER wait:0.5 probe:channels key:BS wait:0.3 probe:back key:ENTER await key:GO_BACK wait:0.5 probe:gone end"
+    play "$ALPHA" "wait:1 key:LEFT await key:ENTER wait:0.5 probe:channels key:BS wait:0.4 probe:back key:BS wait:0.4 probe:closed key:ENTER await key:GO_BACK wait:0.5 probe:gone end"
     TRACE=
     # how often the list keys were enabled for one list, at most; and how
     # often after the last list was closed
     enabled=$(awk "/enable section 'input_forced_console'/ { n = 0 }
                    /enable section 'iptv-list'/ { if (++n > most) most = n }
                    END { print most + 0, n + 0 }" "$T/log")
-    is "a list that takes the place of another has the list keys: Back closes it" "$(probe channels) $(probe back)" "open closed"
+    is "a list that takes the place of another has the list keys: Back, to the group list, and Back again" "$(probe channels) $(probe back) $(probe closed)" "open open closed"
     is "a list that takes the place of another: its keys are enabled once, not by the first list's timer too" "${enabled% *}" 1
     is "a list closed at once: its timer does not enable the list keys" "$(probe gone) ${enabled#* }" "closed 0"
 

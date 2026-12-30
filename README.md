@@ -81,8 +81,9 @@ override). Steam-style live SDR-on-HDR sliders (brightness, colour vibrancy)
 in Settings → Display, persisted as `HDR_SDR_NITS` / `HDR_SDR_GAMUT`.
 Browser-based apps (YouTube, Amazon, Twitch) and Live TV are SDR-only: while
 one runs the output switches to SDR, so gamescope scans the app out directly
-instead of compositing every frame into HDR (`SDR_APPS=no` keeps HDR on; the
-TV re-syncs for a moment at app start and exit). On the EliteDesk, HDR needs
+instead of compositing every frame into HDR (the TV re-syncs for a
+moment at app start and exit; Settings → Display → TV mode switching turns
+this and the refresh-rate switching off). On the EliteDesk, HDR needs
 a real DP 1.4 → HDMI adapter (see `AGENTS.md`).
 
 **GPU clock (AMD):** amdgpu's automatic clocking stays near 200 MHz under a

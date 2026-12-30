@@ -12,6 +12,17 @@ for _f in "$HTPC_CONF"/env.d/*; do
     [ -r "$_f" ] && . "$_f"
 done
 export PATH="/usr/local/sbin:/usr/local/bin:$PATH"
+
+# May this app change the TV's mode (Settings -> Display -> TV mode
+# switching)? session.sh exported the answers when the session started; what
+# session.conf says now goes before that, so a change needs no restart.
+session_key() {
+    (unset "$1"; [ -r "$HTPC_CONF/session.conf" ] && . "$HTPC_CONF/session.conf" >/dev/null 2>&1
+     eval "printf '%s' \"\${$1:-}\"")
+}
+case "$(session_key REFRESH_SWITCH)" in "") ;; no) FOYER_REFRESH_SWITCH=no ;; *) FOYER_REFRESH_SWITCH=yes ;; esac
+case "$(session_key SDR_APPS)" in "") ;; no) FOYER_SDR_APPS=no ;; *) FOYER_SDR_APPS=yes ;; esac
+
 # QtWebEngine apps (jellyfin-desktop) on Qt's xcb platform: without
 # this, Chromium finds no GBM ("Ozone X11 is not available") and falls back
 # to Vulkan rendering, which corrupts the UI under gamescope (overlapping
@@ -88,7 +99,7 @@ run_app() {
 # TV gets plain 8-bit SDR instead of SDR re-encoded as 8-bit PQ. So the
 # output is switched to SDR while the app runs and back when it exits; the
 # TV re-syncs for a second or two each way. SDR_APPS=no in session.conf
-# keeps HDR on. Does not return.
+# (Settings -> Display -> TV mode switching) keeps HDR on. Does not return.
 #   run_sdr CLEANUP CMD...    CLEANUP as for run_app ("" = none); it runs
 #                             after the output is back to HDR
 run_sdr() {
@@ -176,7 +187,7 @@ jellyfin)
         # e.g. 1.5 for slightly smaller UI; 1 disables.
         # Match the TV's refresh rate to the video (24p at 24 Hz) via
         # gamescope; loaded by our jellyfin-desktop patch. Skipped when
-        # REFRESH_SWITCH=no (session.sh).
+        # REFRESH_SWITCH=no (session_key above).
         # gpu-perf.lua, always loaded: a cheaper mpv scaler for the Renoir
         # APU. Only with GPU_PERF=playback in session.conf it also pins the
         # GPU clock while a video plays (by default the session pins it for

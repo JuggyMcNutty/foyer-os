@@ -78,9 +78,9 @@ RW=${RENDER_WIDTH:-$WIDTH}; RH=${RENDER_HEIGHT:-$HEIGHT}
 [ -n "$RH" ] && GS_ARGS="$GS_ARGS -h $RH"
 # Apps read the UI size (foyer-app: Jellyfin's scale factor).
 export FOYER_RENDER_WIDTH="$RW" FOYER_RENDER_HEIGHT="$RH"
-# Refresh-rate switching for video (24p films at 24 Hz): read by gamescope's
-# startup script /usr/share/gamescope/scripts/90-foyer/refresh-switch.lua.
-# REFRESH_SWITCH=no in session.conf disables it.
+# Refresh-rate switching for video (24p films at 24 Hz). REFRESH_SWITCH=no in
+# session.conf disables it. foyer-app reads session.conf again for every app
+# it starts (this one and SDR_APPS below): no restart after a change.
 [ "${REFRESH_SWITCH:-yes}" = no ] && FOYER_REFRESH_SWITCH=no || FOYER_REFRESH_SWITCH=yes
 export FOYER_REFRESH_SWITCH
 # GPU clock. amdgpu's automatic DPM leaves the Renoir APU at ~200 MHz under
